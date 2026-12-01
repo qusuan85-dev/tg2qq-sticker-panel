@@ -1,0 +1,20 @@
+# TG2QQ Sticker Panel — 运行时依赖
+# 目标环境：Windows 10/11 x64 + CPython 3.11/3.12 x64
+# 安装： .venv\Scripts\python.exe -m pip install -r requirements.txt
+#
+# 说明：PySide6-Essentials 即 PySide6 的 Qt Widgets 子集（同样 `import PySide6`，
+# 含 QtCore / QtGui / QtWidgets），不含 Addons（WebEngine、3D 等本项目未使用），
+# 可将打包体积压缩约 100MB。若需完整版，把下一行替换为 PySide6。
+
+PySide6-Essentials>=6.8,<6.13
+httpx[socks]>=0.27,<0.29
+Pillow>=10.3,<13
+rlottie-python>=1.3,<1.4
+
+# —— 账号同步（登录自己的 Telegram 账号列出已安装贴纸包）——
+# telethon 走 MTProto；国内网络必须经代理，而 Telethon 使用代理依赖 python-socks。
+telethon>=1.36,<2
+python-socks[asyncio]>=2.4,<4
+
+# —— 打包工具（阶段 4 使用）——
+pyinstaller>=6.10,<7

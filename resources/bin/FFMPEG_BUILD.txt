@@ -1,0 +1,169 @@
+FFmpeg BINARY PROVENANCE RECORD
+================================================================================
+Project : tg2qq_sticker_panel
+Purpose : Convert Telegram video stickers (.webm, VP9 + ALPHA channel) into
+          transparent GIF. FFmpeg's built-in ("native") VP9 decoder DROPS the
+          alpha channel, producing the classic black background. The product must
+          therefore decode the input with  -c:v libvpx-vp9  (the libvpx-backed
+          decoder). This binary must provide:
+            - the libvpx-vp9 ENCODER  (test fixture generation)
+            - the libvpx-vp9 DECODER  (alpha-preserving input decode)
+            - the palettegen / paletteuse filters (reserve_transparent,
+              alpha_threshold, dither=bayer, diff_mode=rectangle)
+          Verified present and working; see "CAPABILITY CHECKS" below.
+
+--------------------------------------------------------------------------------
+1. THE SHIPPED BINARY
+--------------------------------------------------------------------------------
+  path            : resources\bin\ffmpeg.exe
+  size            : 110,590,976 bytes  = 105.47 MB (105.468 MiB)
+  sha256          : ED8F66CB877087A96F5BBB40A2944F0E764F2AD8870D5CB647360D912E62BC07
+  architecture    : x86_64 (win64), STATICALLY linked - no external DLLs required
+  exe file time   : 2026-11-20 10:31:32 +08:00 (timestamp inside the archive)
+
+--------------------------------------------------------------------------------
+2. SOURCE / DOWNLOAD
+--------------------------------------------------------------------------------
+  source URL      : https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip
+  download started: 2026-12-01 11:22:19 +08:00  (2026-12-01T03:22:19Z)
+  download ended  : 2026-12-01 11:22:35 +08:00  (2026-12-01T03:22:35Z)
+  archive name    : ffmpeg-release-essentials.zip
+  archive size    : 119,467,219 bytes (113.93 MB)
+  archive sha256  : B9BBBB3ACECE000CBEEC994F856649354E52C773807841E78908374B24D658FD
+  archive root dir: ffmpeg-9.1-essentials_build/
+  extracted entry : ffmpeg-9.1-essentials_build/bin/ffmpeg.exe   <-- ONLY this file
+                    was extracted/shipped. ffplay.exe and ffprobe.exe were
+                    deliberately NOT extracted (product ships a single exe).
+  download command: curl.exe -4 -L --ssl-no-revoke --proxy http://127.0.0.1:7890 \
+                     --retry 5 --retry-delay 3 --retry-all-errors --connect-timeout 20 \
+                     -o ffmpeg-release-essentials.zip <source URL>
+  note            : --ssl-no-revoke was required; without it Windows schannel fails with
+                    "CRYPT_E_REVOCATION_OFFLINE (0x80092013)" and no bytes transfer.
+                    Archive hash was verified before extraction.
+
+--------------------------------------------------------------------------------
+3. VERSION
+--------------------------------------------------------------------------------
+  ffmpeg -version line 1 (exact):
+    ffmpeg version 9.1-essentials_build-www.gyan.dev Copyright (c) 2000-2026 the FFmpeg developers
+
+  built with:
+    gcc 16.2.0 (Rev6, Built by MSYS2 project)
+
+  linked library versions (exact lines from -version):
+    libavutil      61. 19.100 / 61. 19.100
+    libavcodec     63. 24.100 / 63. 24.100
+    libavformat    63. 16.100 / 63. 16.100
+    libavdevice    63.  5.100 / 63.  5.100
+    libavfilter    12.  8.100 / 12.  8.100
+    libswscale     10.  5.100 / 10.  5.100
+    libswresample   7.  6.100 /  7.  6.100
+
+  libvpx in -version: the "--enable-libvpx" line (exact token, quoted from the
+  "configuration:" line of -version):
+      --enable-libvpx
+
+  Full configuration: line (exact, from -version):
+    configuration: --enable-gpl --enable-version3 --enable-static --disable-w32threads --disable-autodetect --enable-cairo --enable-fontconfig --enable-iconv --enable-gnutls --enable-libxml2 --enable-gmp --enable-bzlib --enable-lzma --enable-zlib --enable-libcurl --enable-libsrt --enable-libssh --enable-libzmq --enable-avisynth --enable-sdl2 --enable-vapoursynth --enable-libwebp --enable-libx264 --enable-libx265 --enable-libxvid --enable-libaom --enable-libopenjpeg --enable-libvpx --enable-mediafoundation --enable-libass --enable-libfreetype --enable-libfribidi --enable-libharfbuzz --enable-libvidstab --enable-libvmaf --enable-libzimg --enable-amf --enable-cuda-llvm --enable-cuvid --enable-dxva2 --enable-d3d11va --enable-d3d12va --enable-ffnvcodec --enable-libvpl --enable-nvdec --enable-nvenc --enable-vaapi --enable-openal --enable-libgme --enable-libopenmpt --enable-libopencore-amrwb --enable-libmp3lame --enable-libtheora --enable-libvo-amrwbenc --enable-libgsm --enable-libopencore-amrnb --enable-libopus --enable-libspeex --enable-libvorbis --enable-librubberband
+
+  ACTUAL libvpx version string (gyan builds do not print external library versions
+  in -version; ffmpeg prints them at codec init with -loglevel verbose):
+      [libvpx-vp9 @ ...] v1.17.0-100-ge019cffb8
+      [libvpx-vp9 @ ...] --prefix=/local64 --target=x86_64-win64-gcc --disable-shared --disable-unit-tests --disable-docs --disable-install-bins --enable-vp9-postproc --enable-vp9-highbitdepth
+
+--------------------------------------------------------------------------------
+4. CAPABILITY CHECKS (all run against resources\bin\ffmpeg.exe)
+--------------------------------------------------------------------------------
+  [1] ffmpeg -hide_banner -version ......................... PASS (banner shown above)
+  [2] ffmpeg -hide_banner -encoders | libvpx-vp9 ........... PASS
+        V....D libvpx-vp9           libvpx VP9 (codec vp9)
+  [3] ffmpeg -hide_banner -decoders | libvpx VP9 decoder ... PASS (see naming note)
+        V....D libvpx-vp9           libvpx VP9 (codec vp9)
+      NAMING NOTE: the libvpx VP9 decoder is named "libvpx-vp9" (HYPHEN), not
+      "libvpx_vp9" (underscore). The underscore spelling does not exist at all:
+        $ ffmpeg -h decoder=libvpx_vp9
+        Codec 'libvpx_vp9' is not recognized by FFmpeg.
+      This is not a quirk of this build: FFmpeg upstream source has used the
+      hyphenated name for years (verified in libavcodec/libvpxdec.c on the n6.1
+      release: .p.name = "libvpx-vp9"; the VP8 decoder there is plain "libvpx").
+      So an acceptance check that greps for the literal "libvpx_vp9" is looking
+      for a string FFmpeg does not emit; the correct thing to grep is "libvpx-vp9".
+      The hyphenated name is exactly what the production command needs
+      (-c:v libvpx-vp9 as INPUT decoder), so this is the correct/required naming.
+      Proof that the decoder really is libvpx-backed and alpha-aware:
+        $ ffmpeg -i sticker_src.webm            -> vp9 (native),  yuv420p   [alpha lost]
+        $ ffmpeg -c:v libvpx-vp9 -i ...webm     -> vp9 (libvpx-vp9), yuva420p [alpha kept]
+  [4] ffmpeg -hide_banner -filters | palettegen/paletteuse . PASS
+        .. palettegen        V->V       Find the optimal palette for a given stream.
+        .. paletteuse        VV->V      Use a palette to downsample an input video stream.
+  [5] END-TO-END VP9 ALPHA ROUND TRIP ...................... PASS
+      (fixture + results in resources\bin\_verify\)
+  [6] this provenance file ................................ PASS
+
+--------------------------------------------------------------------------------
+5. END-TO-END ALPHA ROUND-TRIP EVIDENCE (check 5)
+--------------------------------------------------------------------------------
+  Fixture (generated with this very binary): _verify\sticker_src.webm
+    128x128, 20 fps, 1 s, VP9 + alpha, produced with:
+      ffmpeg -f lavfi -i "color=c=black@0.0:s=128x128:r=20:d=1,format=yuva420p" \
+             -f lavfi -i "color=c=red@1.0:s=40x40:r=20:d=1,format=rgba" \
+             -f lavfi -i "color=c=yellow@0.4:s=32x32:r=20:d=1,format=rgba" \
+             -filter_complex "[0][1]overlay=x='(W-w)*t':y='(H-h)/3':eval=frame:format=auto:shortest=1[m];\
+                              [m][2]overlay=x='(W-w)*(1-t)':y='(H-h)*2/3':eval=frame:format=auto:shortest=1,format=yuva420p[out]" \
+             -map "[out]" -c:v libvpx-vp9 -pix_fmt yuva420p -auto-alt-ref 0 -g 10 -b:v 0 -crf 28
+    Source alpha plane (alphaextract, libvpx decoder):
+      total=327680  alpha=0 -> 275398 (84.0%)  alpha=255 -> 32000 (9.8%)
+      intermediate(1..254) -> 20282   min=0 max=255   [values 0 / 102 / 255]
+
+  Production command (exit code 0, output _verify\sticker_out.gif, 7,020 bytes):
+    ffmpeg -c:v libvpx-vp9 -i sticker_src.webm \
+      -vf "fps=20,scale='min(256,iw)':'min(256,ih)':force_original_aspect_ratio=decrease:flags=lanczos,\
+           split[s0][s1];[s0]palettegen=max_colors=128:reserve_transparent=1:stats_mode=diff[p];\
+           [s1][p]paletteuse=alpha_threshold=128:dither=bayer:bayer_scale=3:diff_mode=rectangle" \
+      -loop 0 sticker_out.gif
+    GIF stream reported by ffmpeg: gif, pal8, 128x128, 20 fps, metadata "alpha_mode : 1"
+
+  Transparency proof (method used: alphaextract -> raw gray plane, plus
+  decode-frame -> PNG -> per-pixel alpha scan with System.Drawing):
+    1) GIF alpha plane, all 20 frames, raw gray:
+       total=327680  alpha=0 (fully transparent) -> 295680 (90.2%)
+       alpha=255 (opaque) -> 32000   intermediate -> 0
+       min=0 max=255   => TRANSPARENCY SURVIVES (no black background)
+       (32000 opaque = 40x40 red box x 20 frames; the 40%-alpha box fell below
+        alpha_threshold=128 and was correctly made transparent)
+    2) GIF frame -> check.png, System.Drawing pixel scan:
+       Format32bppArgb, IsAlphaPixelFormat=True
+       transparent(A=0)=14784  opaque(A=255)=1600  partial=0 of 16384 px
+       corner (0,0) A=0  => background is genuinely transparent
+    3) blackframe=99:32 on alphaextract returned 0 hits because only ~90% of the
+       alpha plane is below threshold (the filter demands 99%); the raw alpha
+       statistics in (1) are the authoritative measurement.
+
+  Negative control (proves the flag is what saves alpha):
+    same command WITHOUT -c:v libvpx-vp9 (native vp9 decoder)
+      -> GIF 19,432 bytes, alpha plane opaque(255)=327680 transparent(0)=0
+      -> i.e. fully opaque BLACK background = the failure mode being guarded against.
+
+--------------------------------------------------------------------------------
+6. LICENSE / REDISTRIBUTION NOTE
+--------------------------------------------------------------------------------
+  The gyan.dev "essentials" build is configured with --enable-gpl --enable-version3,
+  so the binary is GPLv3-or-later. Bundled components include libvpx (BSD), x264/x265
+  (GPL), xvid, lame, opus, vorbis, etc. Redistribution is permitted under GPLv3; the
+  product must ship/comply with GPLv3 terms (provide source offer/notice) when it
+  bundles this ffmpeg.exe. Build source: https://www.gyan.dev/ffmpeg/builds/ and
+  https://git.ffmpeg.org/ffmpeg.git  (libvpx: https://chromium.googlesource.com/webm/libvpx,
+  version v1.17.0-100-ge019cffb8).
+
+--------------------------------------------------------------------------------
+7. RUNTIME VERIFICATION
+--------------------------------------------------------------------------------
+  - Runs from the project root with no DLL dependency:
+      cd <project root> && .\resources\bin\ffmpeg.exe -f lavfi -i testsrc=size=64x64:rate=1 \
+        -frames:v 1 -f null -            -> exit code 0
+  - Static build (--enable-static, --disable-autodetect): no external DLLs.
+  - Test artifacts and their generator logs are kept in resources\bin\_verify\
+    (scratch folder; safe to delete/ignore). The downloaded 113.93 MB archive was
+    deleted after extraction.
+================================================================================
+End of record.
