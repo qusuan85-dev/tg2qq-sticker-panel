@@ -1,4 +1,4 @@
-# TG2QQ Floating Sticker Panel — Windows 一体化贴纸工具
+﻿# TG2QQ Floating Sticker Panel — Windows 一体化贴纸工具
 
 把 **Telegram 贴纸包下载转码** 与 **不抢焦点的全局悬浮秒发表情面板** 做进同一个 `.exe`：
 不注入 QQ、不依赖 `.eif`，只用标准 Win32 剪贴板（`CF_HDROP`）+ `SendInput` 把贴纸贴进任意聊天框。
@@ -44,7 +44,7 @@
 ## 从源码运行 / 开发
 
 ```powershell
-git clone <repo-url>
+git clone https://github.com/qusuan85-dev/tg2qq-sticker-panel.git
 cd tg2qq_sticker_panel
 
 # 1) 建虚拟环境并装依赖
