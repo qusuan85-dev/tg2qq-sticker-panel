@@ -111,21 +111,26 @@ QScrollBar::handle:vertical:hover { background: #5E626B; }
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
 
 /* 底部套图栏的横向滑条要"看得见、点得到"：
-   加深轨道 + 加粗滑块 + 悬停变主题色，否则在暗色卡片上几乎无法察觉。 */
+   加深轨道 + 加描边 + 加粗滑块 + 悬停变主题色。
+   之前 8px 透明轨道在暗色卡片上几乎不可见，用户根本不知道可以横向滚动。 */
 QScrollBar:horizontal {
-    background: #26282C;
-    height: 11px;
-    margin: 0px 2px 0px 2px;
-    border-radius: 5px;
+    background: #141518;
+    height: 14px;
+    margin: 2px 2px 0px 2px;
+    border: 1px solid #3A3D44;
+    border-radius: 7px;
 }
 QScrollBar::handle:horizontal {
-    background: #5A5F68;
-    border-radius: 5px;
-    min-width: 32px;
+    background: #828896;
+    border-radius: 6px;
+    min-width: 40px;
+    margin: 2px;
 }
 QScrollBar::handle:horizontal:hover { background: #2EC4B6; }
 QScrollBar::handle:horizontal:pressed { background: #1480A8; }
-QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal { width: 0; }
+QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
+    width: 0; border: none; background: none;
+}
 QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal { background: transparent; }
 
 QLineEdit#SearchBox {
@@ -396,10 +401,10 @@ class FloatingPanel(QWidget):
     def _build_pack_bar(self) -> QWidget:
         """底部横向套图切换栏（首位固定"最近使用"）。
 
-        高度给到 46px：24px 按钮 + 11px 横向滑条 + 间距，否则滑条会被裁掉一半。
+        高度给到 52px：24px 按钮 + 14px 横向滑条 + 间距，否则滑条会被裁掉。
         """
         holder = QWidget(self._card)
-        holder.setFixedHeight(46)
+        holder.setFixedHeight(52)
         holder_layout = QHBoxLayout(holder)
         holder_layout.setContentsMargins(0, 0, 0, 0)
         holder_layout.setSpacing(0)
@@ -407,9 +412,8 @@ class FloatingPanel(QWidget):
         self._pack_scroll = QScrollArea(holder)
         self._pack_scroll.setWidgetResizable(True)
         self._pack_scroll.setFrameShape(QFrame.Shape.NoFrame)
-        self._pack_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         self._pack_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self._pack_scroll.setFixedHeight(44)
+        self._pack_scroll.setFixedHeight(50)
         # 滑条常驻（不自动隐藏）：用户明确要求"看得见"
         self._pack_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOn)
 
