@@ -54,6 +54,7 @@ __all__ = [
     "THUMB_SIZE",
     "check_ffmpeg",
     "convert_many",
+    "convert_animated_webp_to_gif",
     "convert_sticker",
     "convert_tgs_to_gif",
     "convert_webm_to_gif",
@@ -604,10 +605,66 @@ def convert_webm_to_gif(
     )
 
 
+def convert_animated_webp_to_gif(
+    source: Union[Path, str],
+    media_dest: Union[Path, str],
+    thumb_dest: Union[Path, str],
+    settings: ConversionSettings,
+) -> ConversionResult:
+    """**动态** ``.webp`` → 透明 ``.gif`` + 首帧缩略图（V2 新增）。
+
+    与 :func:`convert_webm_to_gif` 的区别仅在于输入解码器：动态 WebP 由 ffmpeg 的
+    ``libwebp`` 原生解复用/解码，**不需要**（也不能）加 ``-c:v libvpx-vp9``；
+    其余滤镜链、体积降档、透明守卫逻辑完全复用。
+    """
+    source = Path(source)
+    media_dest = Path(media_dest)
+    thumb_dest = Path(thumb_dest)
+    media_dest.parent.mkdir(parents=True, exist_ok=True)
+    thumb_dest.parent.mkdir(parents=True, exist_ok=True)
+
+    attempts: list[tuple[int, int, int]] = [
+        (settings.gif_fps, _DEFAULT_COLORS, settings.max_sticker_size_px),
+        (_FALLBACK_FPS, _FALLBACK_COLORS, min(_FALLBACK_MAX_PX, settings.max_sticker_size_px)),
+    ]
+    limit = settings.max_gif_bytes
+    recompressed = False
+    for index, (fps, colors, px) in enumerate(attempts):
+        vf = _video_to_gif_filter(fps, px, colors)
+        _run_ffmpeg(
+            _gif_args(source, media_dest, vf, decode_with_libvpx=False,
+                      max_seconds=settings.max_gif_seconds)
+        )
+        size = media_dest.stat().st_size if media_dest.exists() else 0
+        if size == 0:
+            raise ConversionError("动态 webp 转码结果为空", kind="empty_output")
+        if size <= limit or index == len(attempts) - 1:
+            break
+        recompressed = True
+        try:
+            media_dest.unlink()
+        except OSError:
+            pass
+
+    thumb_w, thumb_h = make_thumbnail(media_dest, thumb_dest)
+    width, height, frames = _probe_media(media_dest)
+    return ConversionResult(
+        media_file="",
+        thumb_file="",
+        is_animated=frames > 1,
+        source_format="webp",
+        width=width or thumb_w,
+        height=height or thumb_h,
+        size_bytes=media_dest.stat().st_size,
+        frames=frames,
+        recompressed=recompressed,
+        source_had_alpha=True,
+    )
+
+
 # --------------------------------------------------------------------------- #
 # 矢量 .tgs → 透明 .gif
 # --------------------------------------------------------------------------- #
-
 
 def _tgs_frames_via_rlottie(
     source: Path,

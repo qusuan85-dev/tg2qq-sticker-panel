@@ -352,7 +352,7 @@ class FloatingPanel(QWidget):
 
         self._search = QLineEdit(self._card)
         self._search.setObjectName("SearchBox")
-        self._search.setPlaceholderText("搜索 emoji / 套图名 / 备注…")
+        self._search.setPlaceholderText("搜索 标签 / emoji / 套图名 / 备注…")
         self._search.setClearButtonEnabled(True)
         self._search.setMinimumHeight(30)
         # 关键：搜索框平时不接受焦点，用户点击后才激活（混合模式）

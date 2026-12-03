@@ -43,6 +43,7 @@ __all__ = [
     "MAX_SEARCH_RESULTS",
     "META_FILE",
     "PackStore",
+    "build_md5_index",
     "push_recent_item",
     "recent_items",
     "sanitize_pack_name",
@@ -78,6 +79,23 @@ _RECENTS_LOCK = threading.RLock()
 #: ``meta.json`` 读写互斥锁：Windows 上 ``os.replace`` 覆盖正被读取的文件会抛
 #: ``PermissionError``（无 ``FILE_SHARE_DELETE``），故读/换索引必须串行；顺序 RECENTS → INDEX → ORDER。
 _INDEX_LOCK = threading.RLock()
+
+
+def build_md5_index(packs: list[StickerPack]) -> dict[str, tuple[str, int]]:
+    """汇总所有分组里已存在的 ``md5`` → ``(套图名, item.index)`` 的全局去重索引。
+
+    规格书 §2.3：只要某张图的 MD5 已存在于库中（**哪怕用户已把它移到别的自定义分类**），
+    再次扫描/收图就必须跳过，避免重复导入回「待整理 / QQ 收藏」。
+
+    同一 md5 出现在多个分组时保留首次遇到的那条（仅用于"存在性"判断，位置不重要）。
+    """
+    index: dict[str, tuple[str, int]] = {}
+    for pack in packs:
+        for item in pack.items:
+            md5 = (item.md5 or "").strip().lower()
+            if md5 and md5 not in index:
+                index[md5] = (pack.name, item.index)
+    return index
 
 
 def sanitize_pack_name(raw: str) -> str:
@@ -351,24 +369,298 @@ class PackStore:
     def search(
         self, query: str, packs: list[StickerPack] | None = None
     ) -> list[tuple[StickerPack, StickerItem]]:
-        """在 ``item.emoji`` / ``item.note`` / ``pack.title`` / ``pack.name`` 里做
-        大小写不敏感的子串搜索。
+        """在单张表情的 ``tags``（中文关键词）/ ``emoji`` / ``note``，以及所属套图的
+        ``title`` / ``name`` 里做 **不区分大小写、空格分词模糊** 搜索（V2）。
 
-        空查询（或纯空白）返回全部贴纸，顺序与 :meth:`list_packs` 一致；命中某个套图
-        的标题/名字时该套图的所有贴纸都算命中。最多返回 :data:`MAX_SEARCH_RESULTS` 条。
+        规则：
+        * 空查询返回全部贴纸，顺序与 :meth:`list_packs` 一致；
+        * 查询按空白拆成多个关键词，**每个关键词都必须命中**（AND），任意关键词命中
+          单张表情或整包（标题/名字）即算该关键词命中；
+        * 命中套图标题/名字时该套图的所有贴纸都算命中；
+        * 最多返回 :data:`MAX_SEARCH_RESULTS` 条。
 
         :param packs: 可复用的已加载套图列表（调用方缓存时传入），``None`` 则现读。
         """
-        needle = (query or "").strip().casefold()
+        tokens = [tok for tok in (query or "").strip().casefold().split() if tok]
         hits: list[tuple[StickerPack, StickerItem]] = []
         for pack in packs if packs is not None else self.list_packs():
-            pack_hit = bool(needle) and needle in f"{pack.title} {pack.name}".casefold()
+            pack_haystack = f"{pack.title} {pack.name}".casefold()
+            pack_hit_tokens = {tok for tok in tokens if tok in pack_haystack}
             for item in pack.items:
-                if not needle or pack_hit or needle in item.emoji.casefold() or needle in item.note.casefold():
+                if not tokens:
                     hits.append((pack, item))
-                    if len(hits) >= MAX_SEARCH_RESULTS:
-                        return hits
+                else:
+                    item_haystack = f"{' '.join(item.tags)} {item.emoji} {item.note}".casefold()
+                    # 每个 token 都必须命中（整包命中 或 单张命中）
+                    if all(tok in pack_hit_tokens or tok in item_haystack for tok in tokens):
+                        hits.append((pack, item))
+                if len(hits) >= MAX_SEARCH_RESULTS:
+                    return hits
         return hits
+
+    # -- V2：全局去重索引 --------------------------------------------- #
+    def md5_index(self, packs: list[StickerPack] | None = None) -> dict[str, tuple[str, int]]:
+        """返回库内全局 MD5 去重索引（见 :func:`build_md5_index`）。"""
+        return build_md5_index(packs if packs is not None else self.list_packs())
+
+    def has_md5(self, md5: str, packs: list[StickerPack] | None = None) -> bool:
+        """某个 md5 是否已在库中（大小写不敏感）。"""
+        needle = (md5 or "").strip().lower()
+        if not needle:
+            return False
+        return needle in self.md5_index(packs)
+
+    # -- V2：分类与批量管理 ------------------------------------------- #
+    def create_pack(
+        self,
+        name: str,
+        title: str = "",
+        *,
+        source: str = "custom",
+        is_editable: bool = True,
+    ) -> StickerPack:
+        """新建一个空套图（自定义分组）并落盘，返回对象。
+
+        已存在同名套图时直接返回既有对象（不覆盖其内容）。
+        """
+        from ..models import PACK_SOURCES
+
+        safe = sanitize_pack_name(name)
+        existing = self.load_pack(safe)
+        if existing is not None:
+            return existing
+        src = source if source in PACK_SOURCES else "custom"
+        pack = StickerPack(name=safe, title=title or safe, source=src, is_editable=is_editable)
+        self.save_pack(pack)
+        return pack
+
+    def ensure_pack(
+        self, name: str, title: str = "", *, source: str = "custom"
+    ) -> StickerPack:
+        """确保某个分组存在（不存在则创建），返回其对象。用于收件箱自动创建。"""
+        existing = self.load_pack(name)
+        if existing is not None:
+            return existing
+        return self.create_pack(name, title, source=source, is_editable=True)
+
+    def add_items(self, pack_name: str, items: list[StickerItem]) -> int:
+        """向指定分组追加贴纸（自动重排 index 连续），返回新增张数。"""
+        pack = self.load_pack(pack_name)
+        if pack is None:
+            return 0
+        start = len(pack.items)
+        for offset, item in enumerate(items, start=start + 1):
+            item.index = offset
+            pack.items.append(item)
+        pack.resort()
+        pack.touch()
+        self.save_pack(pack)
+        return len(items)
+
+    def rename_pack(self, old_name: str, new_name: str, new_title: str | None = None) -> StickerPack | None:
+        """重命名分组：目录迁移 + ``meta.json`` 更新 + ``pack_order`` 替换。
+
+        :raises ValueError: 新名字非法或与现有分组冲突。
+        """
+        src = self._dir_for(old_name)
+        if src is None or not src.is_dir():
+            return None
+        pack = self.load_pack(old_name)
+        if pack is None:
+            return None
+        safe_new = sanitize_pack_name(new_name)
+        if safe_new != old_name and (self.root / safe_new).exists():
+            raise ValueError(f"分组名已存在：{safe_new}")
+        dest = self.root / safe_new
+        with _INDEX_LOCK:
+            if safe_new != old_name:
+                try:
+                    src.rename(dest)
+                except OSError as exc:
+                    raise ValueError(f"重命名分组失败：{exc}") from exc
+        pack.name = safe_new
+        if new_title is not None:
+            pack.title = new_title
+        pack.touch()
+        self.save_pack(pack)
+        # 在 pack_order 里把旧名替换成新名（保持位置）
+        with _ORDER_LOCK:
+            try:
+                config = load_config()
+                if old_name in config.pack_order:
+                    config.pack_order = [safe_new if n == old_name else n for n in config.pack_order]
+                    save_config(config)
+            except OSError:
+                pass
+        return pack
+
+    def set_pack_title(self, name: str, title: str) -> bool:
+        """只改分组的显示标题（不动目录名）。"""
+        pack = self.load_pack(name)
+        if pack is None:
+            return False
+        pack.title = title
+        pack.touch()
+        self.save_pack(pack)
+        return True
+
+    def set_tags(self, pack_name: str, item_index: int, tags: list[str]) -> bool:
+        """设置单张贴纸的中文关键词标签。"""
+        pack = self.load_pack(pack_name)
+        if pack is None:
+            return False
+        for item in pack.items:
+            if item.index == item_index:
+                item.tags = [str(t).strip() for t in tags if str(t).strip()]
+                pack.touch()
+                self.save_pack(pack)
+                return True
+        return False
+
+    def _remove_items(self, pack: StickerPack, indexes: set[int]) -> int:
+        """从内存对象里移除指定 index 的贴纸并重排；返回移除数（不落盘）。"""
+        before = len(pack.items)
+        pack.items = [item for item in pack.items if item.index not in indexes]
+        pack.resort()
+        return before - len(pack.items)
+
+    def delete_items(self, pack_name: str, indexes: list[int]) -> int:
+        """从分组里批量删除若干贴纸（含磁盘素材与缩略图文件），返回删除张数。"""
+        pack = self.load_pack(pack_name)
+        if pack is None:
+            return 0
+        want = set(int(i) for i in indexes)
+        targets = [item for item in pack.items if item.index in want]
+        if not targets:
+            return 0
+        base = self._dir_for(pack_name)
+        for item in targets:
+            for rel in (item.media_file, item.thumb_file):
+                target = _child_of(base, rel, self.root) if base else None
+                if target is not None and target.is_file():
+                    try:
+                        target.unlink()
+                    except OSError:
+                        pass
+        removed = self._remove_items(pack, want)
+        pack.touch()
+        self.save_pack(pack)
+        return removed
+
+    def move_items(
+        self, src_pack: str, indexes: list[int], dest_pack: str
+    ) -> tuple[int, bool]:
+        """把若干贴纸从 ``src_pack`` 移动到 ``dest_pack``（物理搬运文件）。
+
+        返回 ``(移动张数, dest_是否被自动创建)``。
+        """
+        if src_pack == dest_pack:
+            return 0, False
+        src = self.load_pack(src_pack)
+        if src is None:
+            return 0, False
+        created = self.load_pack(dest_pack) is None
+        dest = self.ensure_pack(dest_pack, dest_pack, source="custom")
+        want = set(int(i) for i in indexes)
+        selected = [item for item in src.items if item.index in want]
+        if not selected:
+            return 0, created
+        src_base = self._dir_for(src_pack)
+        dest_base = self.root / dest.name
+        (dest_base / _MEDIA_DIR).mkdir(parents=True, exist_ok=True)
+        (dest_base / _THUMB_DIR).mkdir(parents=True, exist_ok=True)
+        moved: list[StickerItem] = []
+        next_index = len(dest.items) + 1
+        for item in selected:
+            new_item = StickerItem(
+                index=next_index,
+                file_unique_id=item.file_unique_id,
+                emoji=item.emoji,
+                source_format=item.source_format,
+                is_animated=item.is_animated,
+                note=item.note,
+                md5=item.md5,
+                tags=list(item.tags),
+            )
+            new_media = f"{_MEDIA_DIR}/{next_index:03d}{Path(item.media_file).suffix or '.bin'}"
+            new_thumb = f"{_THUMB_DIR}/{next_index:03d}.png"
+            for old_rel, new_rel in ((item.media_file, new_media), (item.thumb_file, new_thumb)):
+                s = _child_of(src_base, old_rel, self.root) if src_base else None
+                if s is not None and s.is_file():
+                    d = dest_base.joinpath(*new_rel.split("/"))
+                    d.parent.mkdir(parents=True, exist_ok=True)
+                    try:
+                        shutil.move(str(s), str(d))
+                    except OSError:
+                        # 搬运失败就尝试复制，至少不丢图
+                        try:
+                            shutil.copy2(str(s), str(d))
+                        except OSError:
+                            continue
+            new_item.media_file = new_media
+            new_item.thumb_file = new_thumb
+            moved.append(new_item)
+            next_index += 1
+        # 从源移除已搬走的
+        self._remove_items(src, want)
+        src.touch()
+        dest.items.extend(moved)
+        dest.resort()
+        dest.touch()
+        # 先存 dest 再存 src（meta.json 落盘互斥）
+        self.save_pack(dest)
+        self.save_pack(src)
+        return len(moved), created
+
+    def copy_items(self, src_pack: str, indexes: list[int], dest_pack: str) -> tuple[int, bool]:
+        """把若干贴纸从 ``src_pack`` 复制到 ``dest_pack``（物理复制文件，源保留）。"""
+        src = self.load_pack(src_pack)
+        if src is None:
+            return 0, False
+        created = self.load_pack(dest_pack) is None
+        dest = self.ensure_pack(dest_pack, dest_pack, source="custom")
+        want = set(int(i) for i in indexes)
+        selected = [item for item in src.items if item.index in want]
+        if not selected:
+            return 0, created
+        src_base = self._dir_for(src_pack)
+        dest_base = self.root / dest.name
+        (dest_base / _MEDIA_DIR).mkdir(parents=True, exist_ok=True)
+        (dest_base / _THUMB_DIR).mkdir(parents=True, exist_ok=True)
+        copied: list[StickerItem] = []
+        next_index = len(dest.items) + 1
+        for item in selected:
+            new_item = StickerItem(
+                index=next_index,
+                file_unique_id=item.file_unique_id,
+                emoji=item.emoji,
+                source_format=item.source_format,
+                is_animated=item.is_animated,
+                note=item.note,
+                md5=item.md5,
+                tags=list(item.tags),
+            )
+            new_media = f"{_MEDIA_DIR}/{next_index:03d}{Path(item.media_file).suffix or '.bin'}"
+            new_thumb = f"{_THUMB_DIR}/{next_index:03d}.png"
+            for old_rel, new_rel in ((item.media_file, new_media), (item.thumb_file, new_thumb)):
+                s = _child_of(src_base, old_rel, self.root) if src_base else None
+                if s is not None and s.is_file():
+                    d = dest_base.joinpath(*new_rel.split("/"))
+                    d.parent.mkdir(parents=True, exist_ok=True)
+                    try:
+                        shutil.copy2(str(s), str(d))
+                    except OSError:
+                        continue
+            new_item.media_file = new_media
+            new_item.thumb_file = new_thumb
+            copied.append(new_item)
+            next_index += 1
+        dest.items.extend(copied)
+        dest.resort()
+        dest.touch()
+        self.save_pack(dest)
+        return len(copied), created
+
 
     def disk_usage(self, name: str) -> int:
         """该套图目录占用的字节数；目录不存在或不可读时返回 ``0``。

@@ -22,6 +22,7 @@ from typing import Any, Literal
 __all__ = [
     "AppConfig",
     "ClickAction",
+    "PACK_SOURCES",
     "PROXY_MODES",
     "ProxyMode",
     "SendShortcut",
@@ -33,6 +34,9 @@ __all__ = [
 
 #: Telegram 贴纸的三种源格式（静态 webp / 视频 webm / 矢量 tgs）
 SourceFormat = Literal["webp", "webm", "tgs"]
+
+#: V2：套图来源分类（旧数据缺省视为 telegram）
+PACK_SOURCES: tuple[str, ...] = ("telegram", "qq_cache", "custom", "local_folder")
 
 #: 代理模式：跟随系统 / 自定义 / 直连
 ProxyMode = Literal["system", "custom", "none"]
@@ -113,9 +117,13 @@ class StickerItem:
     is_animated: bool = False
     #: 用户在阶段 3 可能给单张表情加备注，便于搜索
     note: str = ""
+    #: V2：原文件 MD5，用于全局去重（旧数据为空字符串，视为"未登记去重"）
+    md5: str = ""
+    #: V2：用户自定义的中文检索关键词（旧数据为空列表）
+    tags: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
-        """序列化为可直接写进 ``meta.json`` 的字典。"""
+        """序列化为可直接写进 ``meta.json`` 的字典（V2 新字段一并写出）。"""
         return {
             "index": self.index,
             "file_unique_id": self.file_unique_id,
@@ -125,15 +133,21 @@ class StickerItem:
             "thumb_file": self.thumb_file,
             "is_animated": self.is_animated,
             "note": self.note,
+            "md5": self.md5,
+            "tags": list(self.tags),
         }
 
     @classmethod
     def from_dict(cls, data: dict[str, Any], default_index: int = 1) -> "StickerItem":
-        """从 ``meta.json`` 字典还原；缺失/非法字段用默认值兜底。"""
+        """从 ``meta.json`` 字典还原；缺失/非法字段用默认值兜底（兼容 V1 旧数据）。"""
         index = _as_int(data.get("index"), default_index)
         source = _as_str(data.get("source_format"), "webp")
         if source not in ("webp", "webm", "tgs"):
             source = "webp"
+        raw_tags = data.get("tags")
+        tags: list[str] = []
+        if isinstance(raw_tags, list):
+            tags = [str(tag).strip() for tag in raw_tags if str(tag).strip()]
         return cls(
             index=index,
             file_unique_id=_as_str(data.get("file_unique_id"), ""),
@@ -143,6 +157,8 @@ class StickerItem:
             thumb_file=_as_str(data.get("thumb_file"), ""),
             is_animated=_as_bool(data.get("is_animated"), False),
             note=_as_str(data.get("note"), ""),
+            md5=_as_str(data.get("md5"), "").strip().lower(),
+            tags=tags,
         )
 
     @property
@@ -172,6 +188,10 @@ class StickerPack:
     sticker_type: str = "regular"
     updated_at: str = field(default_factory=utc_now_iso)
     items: list[StickerItem] = field(default_factory=list)
+    #: V2：来源 telelgram/qq_cache/custom/local_folder（旧数据缺省视为 telegram）
+    source: str = "telegram"
+    #: V2：是否允许增删移动改名（非 Telegram 来源默认 True；旧数据缺省 False 按来源推断）
+    is_editable: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         """序列化为 ``meta.json`` 字典（严格按规格书 §4 的字段顺序）。"""
@@ -180,6 +200,8 @@ class StickerPack:
             "title": self.title,
             "sticker_type": self.sticker_type,
             "updated_at": self.updated_at,
+            "source": self.source,
+            "is_editable": self.is_editable,
             "items": [item.to_dict() for item in self.items],
         }
 
@@ -191,12 +213,19 @@ class StickerPack:
         for position, raw in enumerate(raw_items, start=1):
             if isinstance(raw, dict):
                 items.append(StickerItem.from_dict(raw, default_index=position))
+        source = _as_str(data.get("source"), "telegram").strip().lower()
+        if source not in PACK_SOURCES:
+            source = "telegram"
+        # is_editable 缺省时按来源推断：Telegram 来源不可编辑，其余可编辑
+        default_editable = source != "telegram"
         return cls(
             name=_as_str(data.get("name"), fallback_name),
             title=_as_str(data.get("title"), ""),
             sticker_type=_as_str(data.get("sticker_type"), "regular"),
             updated_at=_as_str(data.get("updated_at"), utc_now_iso()),
             items=items,
+            source=source,
+            is_editable=_as_bool(data.get("is_editable"), default_editable),
         )
 
     # -- 查询辅助 ------------------------------------------------------ #
@@ -245,6 +274,10 @@ CONFIG_DEFAULTS: dict[str, Any] = {
     "auto_hide_after_send": True,
     "restore_clipboard_text": False,
     "pack_order": [],
+    # -- V2 新增配置项 --
+    "capture_hotkey": "Alt+S",
+    "qq_data_root": "",
+    "default_inbox_pack": "local_inbox",
 }
 
 
@@ -270,6 +303,12 @@ class AppConfig:
     auto_hide_after_send: bool = True
     restore_clipboard_text: bool = False
     pack_order: list[str] = field(default_factory=list)
+    #: V2：全局"随手收图"热键（空字符串或 "none" 视为关闭）
+    capture_hotkey: str = "Alt+S"
+    #: V2：用户手动指定的 NTQQ 数据根目录（空表示自动探测当前用户文档目录）
+    qq_data_root: str = ""
+    #: V2：剪贴板收图的默认收件箱分组名
+    default_inbox_pack: str = "local_inbox"
 
     # -- 校验 ---------------------------------------------------------- #
     def validated(self) -> "AppConfig":
@@ -297,6 +336,13 @@ class AppConfig:
         self.max_gif_size_mb = min(max(float(self.max_gif_size_mb), 0.5), 20.0)
         if not self.hotkey or not self.hotkey.strip():
             self.hotkey = "Alt+E"
+        # V2：capture_hotkey 允许为空/关闭，非空时保持原样（不强制等于默认值）
+        if self.capture_hotkey is None:
+            self.capture_hotkey = "Alt+S"
+        self.capture_hotkey = str(self.capture_hotkey).strip()
+        self.qq_data_root = str(self.qq_data_root or "").strip()
+        inbox = str(self.default_inbox_pack or "").strip()
+        self.default_inbox_pack = inbox or "local_inbox"
         return self
 
     # -- 序列化 -------------------------------------------------------- #
@@ -317,6 +363,9 @@ class AppConfig:
             "auto_hide_after_send": self.auto_hide_after_send,
             "restore_clipboard_text": self.restore_clipboard_text,
             "pack_order": list(self.pack_order),
+            "capture_hotkey": self.capture_hotkey,
+            "qq_data_root": self.qq_data_root,
+            "default_inbox_pack": self.default_inbox_pack,
         }
 
     @classmethod
@@ -339,6 +388,9 @@ class AppConfig:
             auto_hide_after_send=_as_bool(raw.get("auto_hide_after_send"), defaults["auto_hide_after_send"]),
             restore_clipboard_text=_as_bool(raw.get("restore_clipboard_text"), defaults["restore_clipboard_text"]),
             pack_order=list(raw.get("pack_order") or []),
+            capture_hotkey=_as_str(raw.get("capture_hotkey"), defaults["capture_hotkey"]),
+            qq_data_root=_as_str(raw.get("qq_data_root"), defaults["qq_data_root"]),
+            default_inbox_pack=_as_str(raw.get("default_inbox_pack"), defaults["default_inbox_pack"]),
         )
         return config.validated()
 

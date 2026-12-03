@@ -51,7 +51,7 @@ __all__ = ["MANAGER_STYLE", "ManagerDialog", "create_pipeline"]
 _BOTFATHER_URL = "https://t.me/BotFather"                  # Token 提示与获取入口
 _CANCELLED_TEXT = "已取消"                                  # 取消标记，不计入"失败重试"
 _PROXY_SCHEMES = ("http://", "https://", "socks5://", "socks5h://")
-_TAB_TITLES = ("导入贴纸", "套图管理", "基础设置", "账号同步")         # 页签名 == 索引
+_TAB_TITLES = ("导入贴纸", "QQ/本地导入", "分类整理", "套图管理", "基础设置", "账号同步")
 _TABLE_HEADERS = ("套图名", "标题", "张数", "动图数", "占用", "更新时间")  # 规格书 §5.4
 _PATHS_HINT = describe_paths()                              # 设置页底部数据目录
 # ffmpeg 缺失时的补救提示
@@ -385,6 +385,8 @@ class ManagerDialog(QDialog):
         self._pool.setMaxThreadCount(2)
         self._jobs: dict[int, tuple[_WorkerSignals, QRunnable]] = {}  # 自持引用防 GC
         self._account_tab = None  # 懒创建：账号同步页只在用户点开时才建（省启动时间）
+        self._qq_import_tab = None  # V2：QQ/本地导入页（懒创建）
+        self._category_tab = None   # V2：分类整理页（懒创建）
         self._cancel_event: Optional[threading.Event] = None
         self._import_running = False
         self._import_mode = "import"
@@ -408,6 +410,10 @@ class ManagerDialog(QDialog):
         """用新配置刷新设置页控件与 Token 提示（不落盘、不发信号）。"""
         self._config = config
         self._apply_config_to_widgets()
+        for tab in (self._qq_import_tab, self._category_tab):
+            setter = getattr(tab, "set_config", None)
+            if setter is not None:
+                setter(config)
 
     def refresh(self) -> None:
         """重新读取磁盘上的套图列表，刷新管理页表格与统计。"""
@@ -417,6 +423,17 @@ class ManagerDialog(QDialog):
             self._packs = []
             self._append_log("错误", f"读取套图列表失败：{type(exc).__name__}")
         self._populate_table()
+        # V2：同步刷新两个新页
+        if self._category_tab is not None:
+            try:
+                self._category_tab.refresh()
+            except Exception:  # noqa: BLE001
+                pass
+        if self._qq_import_tab is not None:
+            try:
+                self._qq_import_tab._refresh_pack_combos()
+            except Exception:  # noqa: BLE001
+                pass
 
     def open_import_tab(self) -> None:
         """切到「导入贴纸」页并把焦点放到链接输入框。"""
@@ -425,6 +442,14 @@ class ManagerDialog(QDialog):
 
     def open_settings_tab(self) -> None:
         """切到「基础设置」页（Token 提示里的"去设置页填写"按钮会调用）。"""
+        self._tabs.setCurrentIndex(4)
+
+    def open_qq_import_tab(self) -> None:
+        """切到「QQ/本地导入」页。"""
+        self._tabs.setCurrentIndex(1)
+
+    def open_category_tab(self) -> None:
+        """切到「分类整理」页。"""
         self._tabs.setCurrentIndex(2)
 
     def closeEvent(self, event: Any) -> None:
@@ -449,13 +474,35 @@ class ManagerDialog(QDialog):
         outer = QVBoxLayout(self); outer.setContentsMargins(12, 12, 12, 12); outer.setSpacing(8)
         self._tabs = QTabWidget()  # 非 documentMode：避免窗口级框线画到页签上方
         self._tabs.addTab(self._build_import_tab(), _TAB_TITLES[0])
-        self._tabs.addTab(self._build_manage_tab(), _TAB_TITLES[1])
-        self._tabs.addTab(self._build_account_tab(), _TAB_TITLES[3])
-        self._tabs.addTab(self._build_settings_tab(), _TAB_TITLES[2])
+        self._tabs.addTab(self._build_qq_import_tab(), _TAB_TITLES[1])
+        self._tabs.addTab(self._build_category_tab(), _TAB_TITLES[2])
+        self._tabs.addTab(self._build_manage_tab(), _TAB_TITLES[3])
+        self._tabs.addTab(self._build_settings_tab(), _TAB_TITLES[4])
+        self._tabs.addTab(self._build_account_tab(), _TAB_TITLES[5])
         outer.addWidget(self._tabs, 1)
         footer = _dim("数据目录：" + _PATHS_HINT["data_dir"])
         footer.setToolTip("便携模式：整个 data 目录可直接拷贝备份")
         outer.addWidget(footer)
+
+    def _build_qq_import_tab(self) -> QWidget:
+        """页 2：扫描 NTQQ 本地缓存 / 本地文件夹导入（V2）。"""
+        from .qq_import_tab import QqImportTab
+
+        if self._qq_import_tab is None:
+            self._qq_import_tab = QqImportTab(self._config, self._store)
+            self._qq_import_tab.packs_changed.connect(self._refresh_manage_tab)
+            self._qq_import_tab.packs_changed.connect(self.packs_changed.emit)
+        return self._qq_import_tab
+
+    def _build_category_tab(self) -> QWidget:
+        """页 3：分类整理 / 多选批量管理 / 标签（V2）。"""
+        from .category_tab import CategoryTab
+
+        if self._category_tab is None:
+            self._category_tab = CategoryTab(self._config, self._store)
+            self._category_tab.packs_changed.connect(self._refresh_manage_tab)
+            self._category_tab.packs_changed.connect(self.packs_changed.emit)
+        return self._category_tab
 
     def _build_account_tab(self) -> QWidget:
         """页 4：登录自己的 Telegram 账号，拉取账号里已安装的全部贴纸包。
@@ -613,6 +660,19 @@ class ManagerDialog(QDialog):
         _field(hotkey_grid, 0, "呼出快捷键", self._hotkey_edit)
         self._hotkey_hint = _dim(""); hotkey_grid.addWidget(self._hotkey_hint, 1, 1)
         layout.addWidget(hotkey_box)
+        # V2：随手收图（剪贴板热键 + 收件箱分组）
+        capture_box, capture_grid = _group("随手收图（剪贴板）")
+        self._capture_hotkey_edit = QLineEdit()
+        self._capture_hotkey_edit.setPlaceholderText("Alt+S")
+        _field(capture_grid, 0, "收图快捷键", self._capture_hotkey_edit)
+        self._capture_hotkey_hint = _dim(
+            "复制图片 / 文件后按此键，一键收录到下面的收件箱分组；留空表示关闭")
+        _set_state(self._capture_hotkey_hint, "dim")
+        capture_grid.addWidget(self._capture_hotkey_hint, 1, 1)
+        self._inbox_edit = QLineEdit()
+        self._inbox_edit.setPlaceholderText("local_inbox")
+        _field(capture_grid, 2, "收件箱分组", self._inbox_edit)
+        layout.addWidget(capture_box)
         # 发送行为：发送键 + 粘贴→发送延迟
         send_box, send_grid = _group("发送行为")
         self._send_shortcut_combo = _combo((("Enter（回车发送）", "Enter"),
@@ -674,6 +734,10 @@ class ManagerDialog(QDialog):
         self._hotkey_edit.setText(config.hotkey)
         self._hotkey_hint.setText("支持 Ctrl/Alt/Shift/Win + 字母/数字/F1-F24，例如 Alt+E、Ctrl+Shift+F2")
         _set_state(self._hotkey_hint, "dim")
+        if getattr(self, "_capture_hotkey_edit", None) is not None:
+            self._capture_hotkey_edit.setText(config.capture_hotkey)
+        if getattr(self, "_inbox_edit", None) is not None:
+            self._inbox_edit.setText(config.default_inbox_pack)
         shortcut_index = self._send_shortcut_combo.findData(config.send_shortcut)
         self._send_shortcut_combo.setCurrentIndex(shortcut_index if shortcut_index >= 0 else 0)
         self._delay_slider.setValue(int(config.paste_to_send_delay_ms))
@@ -701,6 +765,14 @@ class ManagerDialog(QDialog):
             auto_hide_after_send=self._config.auto_hide_after_send,
             restore_clipboard_text=self._config.restore_clipboard_text,
             pack_order=list(self._config.pack_order),
+            # V2 字段：本页不一定有全部编辑入口，未编辑项原样保留
+            capture_hotkey=(self._capture_hotkey_edit.text().strip()
+                            if getattr(self, "_capture_hotkey_edit", None) is not None
+                            else self._config.capture_hotkey),
+            qq_data_root=self._config.qq_data_root,
+            default_inbox_pack=(self._inbox_edit.text().strip()
+                                if getattr(self, "_inbox_edit", None) is not None
+                                else self._config.default_inbox_pack),
         ).validated()
 
     # ------------------------------------------------------------------ #
@@ -768,6 +840,22 @@ class ManagerDialog(QDialog):
             return
         self._hotkey_hint.setText(f"已识别为 {spec.text}"); _set_state(self._hotkey_hint, "ok")
         self._hotkey_edit.setText(spec.text)
+        # V2：收图热键（允许留空=关闭）；非空时解析校验
+        if getattr(self, "_capture_hotkey_edit", None) is not None:
+            cap_raw = self._capture_hotkey_edit.text().strip()
+            if cap_raw and cap_raw.lower() != "none":
+                try:
+                    cap_spec = parse_hotkey(cap_raw)
+                except ValueError as exc:
+                    self._capture_hotkey_hint.setText(str(exc))
+                    _set_state(self._capture_hotkey_hint, "danger")
+                    self._save_status.setText("保存失败：收图快捷键格式不正确")
+                    _set_state(self._save_status, "danger")
+                    return
+                self._capture_hotkey_edit.setText(cap_spec.text)
+                _set_state(self._capture_hotkey_hint, "ok")
+            else:
+                _set_state(self._capture_hotkey_hint, "dim")
         config = self._collect_config()
         try:
             save_config(config)

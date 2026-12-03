@@ -91,9 +91,12 @@ class Application:
         self._manager = None
         self._tray = None
         self._hotkey = None
+        self._capture_hotkey = None          # V2：Alt+S 随手收图热键
+        self._capture_ctl = None             # V2：剪贴板收图控制器
 
         self._build_tray()
         self._install_hotkey()
+        self._install_capture_hotkey()
         self._wire_panel()
         self._schedule_first_run()
         self._check_environment_async()
@@ -209,6 +212,55 @@ class Application:
         """热键回调（已在主线程）：切换面板显示。"""
         self.panel.toggle()
 
+    # ------------------------------------------------------------------ #
+    # V2：随手收图（Alt+S）
+    # ------------------------------------------------------------------ #
+    def _install_capture_hotkey(self) -> None:
+        """注册「随手收图」全局热键（默认 Alt+S）。留空/none 表示关闭。"""
+        from src.ui.capture_controller import CaptureController
+        from src.ui.hotkey_bridge import HotkeyBridge
+
+        self._capture_ctl = CaptureController(self.config, self.store)
+        self._capture_ctl.captured.connect(self._on_capture_done)
+        self._capture_ctl.failed.connect(lambda msg: self._notify("收图失败", msg, ok=False))
+        self._capture_ctl.skipped.connect(lambda msg: self._notify("随手收图", msg))
+
+        spec = (self.config.capture_hotkey or "").strip()
+        if not spec or spec.lower() == "none":
+            return
+        self._capture_hotkey = HotkeyBridge(spec)
+        self._capture_hotkey.pressed.connect(self._on_capture_pressed)
+        self._capture_hotkey.error.connect(
+            lambda message: self._notify(
+                "收图快捷键注册失败", f"{message}（可在设置里换一个组合）"),)
+        if not self._capture_hotkey.start():
+            self._capture_hotkey = None
+
+    def _on_capture_pressed(self, _hotkey_id: int) -> None:
+        """收图热键回调（已在主线程）：读剪贴板并触发导入。"""
+        if self._capture_ctl is not None:
+            self._capture_ctl.capture()
+
+    def _on_capture_done(self, outcome) -> None:
+        """收图导入完成：提示结果并刷新面板/管理窗口。"""
+        if outcome is None:
+            return
+        if outcome.added > 0:
+            self._notify("已收录", f"已收录到【{outcome.pack_name}】：新增 {outcome.added} 张")
+            try:
+                self.panel.refresh()
+            except Exception:  # noqa: BLE001
+                pass
+            if self._manager is not None:
+                try:
+                    self._manager.refresh()
+                except Exception:  # noqa: BLE001
+                    pass
+        elif outcome.skipped_dup > 0:
+            self._notify("随手收图", "表情已存在，已跳过")
+        else:
+            self._notify("随手收图", "没有可收录的图片")
+
     def _wire_panel(self) -> None:
         """面板信号连线。"""
         self.panel.open_manager_requested.connect(self.open_manager)
@@ -247,7 +299,31 @@ class Application:
         self.panel.set_config(config)
         if self._tray is not None:
             self._tray.set_config(config)
+        if self._capture_ctl is not None:
+            self._capture_ctl.set_config(config)
         self._reregister_hotkey(config.hotkey)
+        self._reregister_capture_hotkey(config.capture_hotkey)
+
+    def _reregister_capture_hotkey(self, spec_text: str) -> None:
+        """收图热键变更后重新绑定；留空/none 表示关闭（销毁监听）。"""
+        from src.ui.hotkey_bridge import HotkeyBridge
+
+        spec = (spec_text or "").strip()
+        if not spec or spec.lower() == "none":
+            if self._capture_hotkey is not None:
+                try:
+                    self._capture_hotkey.stop()
+                except Exception:  # noqa: BLE001
+                    pass
+                self._capture_hotkey = None
+            return
+        if self._capture_hotkey is None:
+            self._capture_hotkey = HotkeyBridge(spec)
+            self._capture_hotkey.pressed.connect(self._on_capture_pressed)
+            self._capture_hotkey.error.connect(
+                lambda message: self._notify("收图快捷键注册失败", message))
+        if not self._capture_hotkey.rebind(spec):
+            self._notify("收图快捷键注册失败", f"{self._capture_hotkey.last_error}（收图热键已失效）")
 
     def _reregister_hotkey(self, spec_text: str) -> None:
         """热键变更后重新绑定（失败要告诉用户，旧热键已失效）。"""
@@ -294,6 +370,11 @@ class Application:
         if self._hotkey is not None:
             try:
                 self._hotkey.stop()
+            except Exception:  # noqa: BLE001
+                pass
+        if self._capture_hotkey is not None:
+            try:
+                self._capture_hotkey.stop()
             except Exception:  # noqa: BLE001
                 pass
         if self._tray is not None:
@@ -467,6 +548,16 @@ def run_selftest() -> int:
         record("剪贴板 CF_HDROP 往返", ok, round_trip[0] if round_trip else "读取为空")
     except Exception as exc:  # noqa: BLE001
         record("剪贴板 CF_HDROP 往返", False, f"{type(exc).__name__}: {exc}")
+
+    # 6.5) V2 模块导入（验证打包时新模块被收集；缺了会导致「导入」页/收图热键崩溃）
+    try:
+        from src.core import qq_importer
+        from src.ui import capture_controller, category_tab, qq_import_tab  # noqa: F401
+
+        ok = callable(qq_importer.detect_qq_accounts) and hasattr(qq_importer, "build_sources_from_paths")
+        record("V2 模块（导入引擎/收图/分类页）", ok)
+    except Exception as exc:  # noqa: BLE001
+        record("V2 模块（导入引擎/收图/分类页）", False, f"{type(exc).__name__}: {exc}")
 
     # 7) 账号同步链路：Telethon + 代理支持（国内网络必须能走代理，否则登录必失败）
     try:
