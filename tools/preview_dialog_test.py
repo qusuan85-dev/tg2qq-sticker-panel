@@ -112,6 +112,15 @@ def main():
         dlg2._change_page(1)
         check("第二页 10 项", dlg2._grid.count() == 10, str(dlg2._grid.count()))
         check("下一页按钮在末页禁用", not dlg2._next_btn.isEnabled())
+
+        print("\n[7] 库中已存在项：默认不勾选并标注")
+        exist_key = sfs[0].md5
+        dlg3 = ImportPreviewDialog(sfs, existing_keys={exist_key}, default_pack="x")
+        state = dlg3._checked[exist_key]
+        check("已存在项默认不勾选", state is False)
+        texts = [dlg3._grid.item(i).text() for i in range(dlg3._grid.count())]
+        check("网格中出现'已存在'标注", any("已存在" in t for t in texts), str(texts))
+        check("其余项仍默认勾选", sum(1 for c in sfs[1:] if dlg3._checked[c.md5]) == len(sfs) - 1)
     except Exception:
         global FAIL
         FAIL += 1

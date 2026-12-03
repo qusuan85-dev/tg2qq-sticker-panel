@@ -35,8 +35,8 @@ __all__ = [
 #: Telegram 贴纸的三种源格式（静态 webp / 视频 webm / 矢量 tgs）
 SourceFormat = Literal["webp", "webm", "tgs"]
 
-#: V2：套图来源分类（旧数据缺省视为 telegram）
-PACK_SOURCES: tuple[str, ...] = ("telegram", "qq_cache", "custom", "local_folder")
+#: V2：套图来源分类（旧数据缺省视为 telegram；V2.2 增加 onebot）
+PACK_SOURCES: tuple[str, ...] = ("telegram", "qq_cache", "custom", "local_folder", "onebot")
 
 #: 代理模式：跟随系统 / 自定义 / 直连
 ProxyMode = Literal["system", "custom", "none"]
@@ -278,6 +278,10 @@ CONFIG_DEFAULTS: dict[str, Any] = {
     "capture_hotkey": "Alt+S",
     "qq_data_root": "",
     "default_inbox_pack": "local_inbox",
+    # -- V2.2 OneBot 11 云端收藏拉取 --
+    "onebot_http_url": "http://127.0.0.1:3000",
+    "onebot_access_token": "",
+    "onebot_fetch_count": 500,
 }
 
 
@@ -309,6 +313,12 @@ class AppConfig:
     qq_data_root: str = ""
     #: V2：剪贴板收图的默认收件箱分组名
     default_inbox_pack: str = "local_inbox"
+    #: V2.2：OneBot 11 HTTP 接口地址（NapCat / LLOneBot / SnowLuma）
+    onebot_http_url: str = "http://127.0.0.1:3000"
+    #: V2.2：OneBot Access Token（可空）
+    onebot_access_token: str = ""
+    #: V2.2：拉取云端收藏数量上限
+    onebot_fetch_count: int = 500
 
     # -- 校验 ---------------------------------------------------------- #
     def validated(self) -> "AppConfig":
@@ -343,6 +353,10 @@ class AppConfig:
         self.qq_data_root = str(self.qq_data_root or "").strip()
         inbox = str(self.default_inbox_pack or "").strip()
         self.default_inbox_pack = inbox or "local_inbox"
+        # V2.2 OneBot
+        self.onebot_http_url = str(self.onebot_http_url or "").strip() or "http://127.0.0.1:3000"
+        self.onebot_access_token = str(self.onebot_access_token or "").strip()
+        self.onebot_fetch_count = min(max(int(self.onebot_fetch_count or 500), 1), 2000)
         return self
 
     # -- 序列化 -------------------------------------------------------- #
@@ -366,6 +380,9 @@ class AppConfig:
             "capture_hotkey": self.capture_hotkey,
             "qq_data_root": self.qq_data_root,
             "default_inbox_pack": self.default_inbox_pack,
+            "onebot_http_url": self.onebot_http_url,
+            "onebot_access_token": self.onebot_access_token,
+            "onebot_fetch_count": self.onebot_fetch_count,
         }
 
     @classmethod
@@ -391,6 +408,9 @@ class AppConfig:
             capture_hotkey=_as_str(raw.get("capture_hotkey"), defaults["capture_hotkey"]),
             qq_data_root=_as_str(raw.get("qq_data_root"), defaults["qq_data_root"]),
             default_inbox_pack=_as_str(raw.get("default_inbox_pack"), defaults["default_inbox_pack"]),
+            onebot_http_url=_as_str(raw.get("onebot_http_url"), defaults["onebot_http_url"]),
+            onebot_access_token=_as_str(raw.get("onebot_access_token"), defaults["onebot_access_token"]),
+            onebot_fetch_count=_as_int(raw.get("onebot_fetch_count"), defaults["onebot_fetch_count"]),
         )
         return config.validated()
 

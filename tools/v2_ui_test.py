@@ -101,6 +101,10 @@ def main() -> int:
         qq = dlg._qq_import_tab
         check("导入页存在", qq is not None)
         check("账号下拉存在", qq._account_combo.count() >= 1)
+        check("三个子标签(扫描/OneBot/本地)", qq._modes.count() == 3, str(qq._modes.count()))
+        check("默认过滤系统表情勾选", qq._filter_system_cb.isChecked())
+        check("OneBot 地址默认值", qq._onebot_url_edit.text() == config.onebot_http_url, qq._onebot_url_edit.text())
+        check("OneBot 拉取数量默认 500", qq._onebot_count_spin.value() == 500, str(qq._onebot_count_spin.value()))
         # 无账号时应禁用扫描按钮
         if qq._account_combo.currentData() is None:
             check("无账号时扫描按钮禁用", not qq._scan_btn.isEnabled())

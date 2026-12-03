@@ -76,6 +76,7 @@ hiddenimports: list[str] = [
     "src.core.tg_downloader",
     "src.core.account_sync",
     "src.core.qq_importer",
+    "src.core.onebot_importer",
     "src.ui.floating_panel",
     "src.ui.sticker_tile",
     "src.ui.manager_dialog",

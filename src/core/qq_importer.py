@@ -53,13 +53,16 @@ __all__ = [
     "build_sources_from_paths",
     "detect_qq_accounts",
     "is_blacklisted_path",
+    "is_system_path",
     "is_thumbnail_path",
+    "keeps_hash_name",
     "list_emoji_subdirs",
     "md5_of_file",
     "resolve_emoji_root",
     "scan_candidates",
     "scan_folder",
     "sniff_magic",
+    "sniff_magic_bytes",
 ]
 
 #: 进度回调签名：``(done, total, message)``
@@ -74,16 +77,34 @@ MAGIC_EXT: dict[str, str] = {
     "webp_anim": "webp",
 }
 
-#: 杂图 / 小图标 / 缩略图路径黑名单（不区分大小写，命中任意层级即跳过）
+#: 杂图 / 小图标 / 缩略图路径黑名单（宽松档：剪贴板 / 本地文件夹用）
 _PATH_BLACKLIST = ("thumb", "thumbnail", "cover", "icon", "aio_thumb")
+
+#: QQ 默认/系统表情路径黑名单（严格档 NTQQ 缓存扫描用；命中相对路径任意层级即跳过）
+_SYSTEM_BLACKLIST = (
+    "sysface", "sys_face", "sys-face", "system", "default", "official", "qqface",
+    "yellowface", "super_emoji", "superface", "lottie", "magic", "poke", "vas",
+    "aio", "tab", "icon", "cover", "banner", "res", "global", "thumb",
+)
+
+#: 纯数字 ID（QQ 默认表情常见命名）
+_PURE_NUMERIC_RE = re.compile(r"^[0-9]{1,6}$")
+#: 系统表情命名前缀
+_SYSTEM_PREFIX_RE = re.compile(
+    r"^(face|sface|sys|emoji|icon|tab|cover|btn|bg|u1f)[_-]?", re.IGNORECASE
+)
+#: 个人收藏缓存文件主干应包含的连续十六进制哈希（16~64 位）
+_HASH_RE = re.compile(r"[0-9a-fA-F]{16,64}")
 
 #: 旧的缩略图标记（保留供兼容；新版统一走 _PATH_BLACKLIST）
 _THUMB_MARKERS = _PATH_BLACKLIST
 
-#: 严格扫描（默认用于 QQ 缓存盲扫）：体积 & 尺寸阈值
-_MIN_FILE_BYTES = 3072        # 3KB：过滤界面装饰碎片 / 损坏文件
-_MIN_EDGE_PX = 48             # 任意一边 < 48px 视为小图标
-_MIN_BOTH_EDGE_PX = 64        # 宽高均 < 64px 也视为小图标
+#: 严格扫描（默认用于 QQ 缓存盲扫）：体积 & 尺寸 & 长宽比阈值
+_MIN_FILE_BYTES = 5120        # 5KB：非动图小于它视为界面装饰碎片 / 损坏文件
+_ABS_MIN_BYTES = 1024         # 绝对下限：任何文件小于 1KB 直接跳过
+_MIN_EDGE_PX = 48             # （兼容保留，严格档已改用 _MIN_BOTH_EDGE_PX）
+_MIN_BOTH_EDGE_PX = 80        # 宽高同时 < 80px 视为小图标
+_MAX_ASPECT_RATIO = 3.5       # 长宽比 > 3.5 判定为系统雪碧图 / 横幅条
 
 #: 宽松策略（用户显式提供的文件：剪贴板 / 本地文件夹），避免误杀小表情
 _LOOSE_MIN_FILE_BYTES = 1024
@@ -232,19 +253,8 @@ def resolve_emoji_root(qq_account: QqAccount) -> Path:
 # --------------------------------------------------------------------------- #
 
 
-def sniff_magic(path: Path) -> str:
-    """读取文件前 12 字节，返回归一化格式名。
-
-    返回 ``"png"`` / ``"gif"`` / ``"jpg"`` / ``"webp_static"`` /
-    ``"webp_anim"`` / ``"unknown"``。动态 WebP 通过查找 ``ANIM`` 块识别；
-    若 ``ANIM`` 不在前 12 字节（极少见），回退用 Pillow ``is_animated`` 判定。
-    """
-    try:
-        with open(path, "rb") as handle:
-            head = handle.read(12)
-    except OSError:
-        return "unknown"
-
+def sniff_magic_bytes(head: bytes) -> str:
+    """按前若干字节（建议 ≥64）判断归一化格式名；纯字节版，供下载流复用。"""
     if len(head) < 4:
         return "unknown"
     if head[:4] == b"\x89PNG":
@@ -253,15 +263,26 @@ def sniff_magic(path: Path) -> str:
         return "gif"
     if head[:3] == b"\xff\xd8\xff":
         return "jpg"
-    if head[:4] == b"RIFF" and head[8:12] == b"WEBP":
-        # 需要看后续块判断是否动画：前 12 字节只有 "RIFF....WEBP"
-        try:
-            with open(path, "rb") as handle:
-                chunk_head = handle.read(64)
-            if b"ANIM" in chunk_head:
-                return "webp_anim"
-        except OSError:
-            return "webp_static"
+    if head[:4] == b"RIFF" and len(head) >= 12 and head[8:12] == b"WEBP":
+        return "webp_anim" if b"ANIM" in head[:64] else "webp_static"
+    return "unknown"
+
+
+def sniff_magic(path: Path) -> str:
+    """读取文件前若干字节，返回归一化格式名。
+
+    返回 ``"png"`` / ``"gif"`` / ``"jpg"`` / ``"webp_static"`` /
+    ``"webp_anim"`` / ``"unknown"``。动态 WebP 通过查找 ``ANIM`` 块识别；
+    若 ``ANIM`` 不在头部（极少见），回退用 Pillow ``is_animated`` 判定。
+    """
+    try:
+        with open(path, "rb") as handle:
+            head = handle.read(64)
+    except OSError:
+        return "unknown"
+
+    kind = sniff_magic_bytes(head)
+    if kind == "webp_static":
         # 二次确认：用 Pillow 看是否多帧
         try:
             with Image.open(path) as img:
@@ -269,8 +290,27 @@ def sniff_magic(path: Path) -> str:
                     return "webp_anim"
         except (OSError, ValueError):
             pass
-        return "webp_static"
-    return "unknown"
+    return kind
+
+
+def is_system_path(rel_path: str) -> bool:
+    """相对路径（小写）是否含 QQ 默认/系统表情黑名单关键词。"""
+    lowered = rel_path.lower()
+    return any(keyword in lowered for keyword in _SYSTEM_BLACKLIST)
+
+
+def keeps_hash_name(path: Path) -> bool:
+    """文件名主干是否像"用户个人收藏的哈希缓存"（供严格扫描的白名单校验）。
+
+    规则：先剥掉尺寸后缀得到主干；纯数字 ID、系统前缀命名一律丢弃；
+    其余仅当主干包含连续 16~64 位十六进制哈希时保留。
+    """
+    stem = _base_variant_key(path)
+    if _PURE_NUMERIC_RE.match(stem):
+        return False
+    if _SYSTEM_PREFIX_RE.match(stem):
+        return False
+    return bool(_HASH_RE.search(stem))
 
 
 def is_blacklisted_path(path: Path) -> bool:
@@ -323,6 +363,8 @@ class SourceFile:
     height: int = 0
     is_animated: bool = False
     mtime: float = 0.0
+    #: 相对扫描根目录的路径（预览 Tooltip 用于快速定位漏网目录）；OneBot 时可为 URL
+    rel_path: str = ""
 
     @property
     def is_valid(self) -> bool:
@@ -466,20 +508,26 @@ def scan_candidates(
     recent_minutes: Optional[int] = None,
     compute_md5: bool = True,
     strict: bool = True,
+    filter_system: bool = False,
     exclude_dirnames: Optional[set[str]] = None,
     now: Optional[float] = None,
 ) -> ScanResult:
     """**轻量扫描 + 精准过滤**：只读文件头/体积/尺寸/时间，不转码、不写库。
 
-    过滤顺序（规格书 §二.2/§二.3/§二.4）：
-    1. 路径黑名单（thumb/thumbnail/cover/icon/aio_thumb）；
-    2. 体积门槛（严格档 <3KB）；
-    3. 魔数识别（未知格式）；
-    4. 修改时间窗口 ``recent_minutes``（对比 ``max(mtime, ctime)``）；
-    5. 像素尺寸门槛（严格档：任意边 <48 或 双均 <64）；
-    6. 同哈希多尺寸变体合并（优先动图，其次体积最大）；
-    7. 内部 MD5 精确去重。
+    过滤顺序：
+    1. 路径黑名单（严格档：相对路径含 sysface/default/aio/icon/cover/banner/res… 等
+       QQ 默认/系统表情关键词）；
+    2. 绝对体积下限（<1KB）；
+    3. ``filter_system`` 开启时的文件名白名单（丢弃纯数字 ID / 系统前缀命名，
+       仅保留主干含 16~64 位十六进制哈希的文件）；
+    4. 魔数识别（未知格式）；
+    5. 修改时间窗口 ``recent_minutes``（对比 ``max(mtime, ctime)``）；
+    6. 像素尺寸与雪碧图兜底（严格档：非动图 <5KB、宽高同时 <80px、
+       长宽比 >3.5 一律跳过）；
+    7. 同哈希多尺寸变体合并（优先动图，其次体积最大）；
+    8. 内部 MD5 精确去重。
 
+    :param filter_system: 仅对 NTQQ 缓存扫描有效；本地文件夹导入请勿开启。
     返回 :class:`ScanResult`，``candidates`` 已按修改时间**从新到旧**排序。
     """
     policy = _STRICT if strict else _LOOSE
@@ -497,7 +545,16 @@ def scan_candidates(
         if not root_path.is_dir():
             continue
         for path in _iter_walk(root_path, exclude_dirnames):
-            if is_blacklisted_path(path):
+            try:
+                rel_str = str(path.relative_to(root_path)).replace("\\", "/")
+            except ValueError:
+                rel_str = path.name
+            # 1) 路径黑名单
+            if strict:
+                if is_system_path(rel_str):
+                    filtered += 1
+                    continue
+            elif is_blacklisted_path(path):
                 filtered += 1
                 continue
             try:
@@ -506,29 +563,47 @@ def scan_candidates(
                 filtered += 1
                 continue
             scanned += 1
-            if stat.st_size < policy.min_bytes:
+            # 3) 系统命名过滤（仅 NTQQ 缓存）
+            if strict and filter_system and not keeps_hash_name(path):
                 filtered += 1
                 continue
             magic = sniff_magic(path)
             if magic == "unknown":
                 filtered += 1
                 continue
+            # 4) 时间窗口
             eff_mtime = max(stat.st_mtime, stat.st_ctime)
             if cutoff is not None and eff_mtime < cutoff:
                 filtered += 1
                 continue
+            # 5) 尺寸 / 长宽比
             probe = _probe_image(path)
             if probe is None:
                 filtered += 1
                 continue
             width, height, frames = probe
-            if width < policy.min_edge or height < policy.min_edge:
-                filtered += 1
-                continue
-            if policy.min_both and width < policy.min_both and height < policy.min_both:
-                filtered += 1
-                continue
             is_animated = magic == "webp_anim" or (magic == "gif" and frames > 1)
+            if strict:
+                if stat.st_size < _MIN_FILE_BYTES and not is_animated:
+                    filtered += 1
+                    continue
+                if width < _MIN_BOTH_EDGE_PX and height < _MIN_BOTH_EDGE_PX:
+                    filtered += 1
+                    continue
+                shorter = min(width, height)
+                if shorter > 0 and max(width, height) / shorter > _MAX_ASPECT_RATIO:
+                    filtered += 1
+                    continue
+            else:
+                if stat.st_size < policy.min_bytes:
+                    filtered += 1
+                    continue
+                if width < policy.min_edge or height < policy.min_edge:
+                    filtered += 1
+                    continue
+                if policy.min_both and width < policy.min_both and height < policy.min_both:
+                    filtered += 1
+                    continue
             pack_hint = ""
             parts = [p.lower() for p in path.parts]
             if "marketface" in parts:
@@ -539,6 +614,7 @@ def scan_candidates(
                 SourceFile(
                     path=path, magic=magic, size=stat.st_size, pack_hint=pack_hint,
                     width=width, height=height, is_animated=is_animated, mtime=eff_mtime,
+                    rel_path=rel_str,
                 )
             )
 
@@ -648,6 +724,7 @@ def scan_folder(
     include_marketface: bool = False,
     compute_md5: bool = True,
     strict: bool = True,
+    filter_system: bool = False,
 ) -> list[SourceFile]:
     """扫描目录并返回待导入文件列表（:func:`scan_candidates` 的薄封装）。
 
@@ -660,7 +737,7 @@ def scan_folder(
         exclude = {"marketface"}
     return scan_candidates(
         roots, recent_minutes=recent_minutes, compute_md5=compute_md5,
-        strict=strict, exclude_dirnames=exclude,
+        strict=strict, filter_system=filter_system, exclude_dirnames=exclude,
     ).candidates
 
 
@@ -875,6 +952,7 @@ class StickerImporter:
         include_marketface: bool = False,
         subdirs: Sequence[str | Path] | None = None,
         recent_minutes: Optional[int] = None,
+        filter_system: bool = True,
         progress_cb: PROGRESS_CB | None = None,
         existing_md5: dict[str, tuple[str, int]] | None = None,
     ) -> ImportOutcome:
@@ -882,6 +960,7 @@ class StickerImporter:
 
         :param subdirs: 只扫这些子目录（UI 勾选结果）；``None`` 时按 ``include_marketface`` 决定。
         :param recent_minutes: 只看最近 N 分钟内落盘的文件。
+        :param filter_system: 过滤 QQ 默认/系统表情（仅保留哈希缓存）。
         """
         if progress_cb:
             progress_cb(0, 0, "正在扫描 QQ 表情缓存…")
@@ -890,6 +969,7 @@ class StickerImporter:
             subdirs=subdirs,
             recent_minutes=recent_minutes,
             include_marketface=include_marketface,
+            filter_system=filter_system,
         )
         if progress_cb:
             progress_cb(0, len(sources), f"扫描完成，共 {len(sources)} 个候选文件")

@@ -73,6 +73,7 @@ class ImportPreviewDialog(QDialog):
         *,
         filtered: int = 0,
         skipped_existing: int = 0,
+        existing_keys: Optional[set[str]] = None,
         pack_names: Optional[list[str]] = None,
         default_pack: str = "qq_collection",
         parent: Optional[QWidget] = None,
@@ -85,6 +86,7 @@ class ImportPreviewDialog(QDialog):
         self._all: list[SourceFile] = list(candidates)
         self._filtered = filtered
         self._skipped_existing = skipped_existing
+        self._existing_keys = existing_keys or set()
         self._pack_names = pack_names or []
         self._default_pack = default_pack
 
@@ -100,7 +102,8 @@ class ImportPreviewDialog(QDialog):
         self.result_pack: str = default_pack
 
         for sf in self._all:
-            self._checked[self._key(sf)] = True   # 默认全选（候选本身已去重）
+            # 库中已存在的默认不勾选（仅"已存在"提示，用户仍可手动勾选重下）
+            self._checked[self._key(sf)] = self._key(sf) not in self._existing_keys
 
         self._build_ui()
         self._render_page()
@@ -228,7 +231,14 @@ class ImportPreviewDialog(QDialog):
                 item.setIcon(QIcon(self._thumb(sf)))
                 item.setData(_ROLE, global_index)
                 item.setSizeHint(QSize(92, 104))
-                item.setToolTip(f"{sf.path.name}\n{sf.format_label} {sf.resolution_label}\n{sf.size} 字节")
+                rel = sf.rel_path or sf.path.name
+                kb = sf.size / 1024.0
+                item.setToolTip(
+                    f"相对路径：{rel}\n"
+                    f"文件名：{sf.path.name}\n"
+                    f"分辨率：{sf.resolution_label or '未知'}（{sf.format_label}）\n"
+                    f"体积：{kb:.1f} KB"
+                )
                 self._apply_item_visual(item, sf)
                 self._grid.addItem(item)
             self._page_label.setText(f"第 {self._page + 1} / {pages} 页（共 {total} 张）")
@@ -247,9 +257,11 @@ class ImportPreviewDialog(QDialog):
         return cached
 
     def _apply_item_visual(self, item: QListWidgetItem, sf: SourceFile) -> None:
-        checked = self._checked.get(self._key(sf), False)
+        key = self._key(sf)
+        checked = self._checked.get(key, False)
         mark = "☑" if checked else "☐"
-        item.setText(f"{mark} {sf.format_label} {sf.resolution_label}")
+        suffix = " ·已存在" if key in self._existing_keys else ""
+        item.setText(f"{mark} {sf.format_label} {sf.resolution_label}{suffix}")
         item.setForeground(
             Qt.GlobalColor.white if checked else Qt.GlobalColor.gray
         )

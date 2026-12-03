@@ -74,6 +74,7 @@ def main():
         tab = QqImportTab(config, store)
         tab._account_combo.clear()
         tab._account_combo.addItem("fake", userData=acc)
+        tab._filter_system_cb.setChecked(False)  # 夹具用非哈希名，关闭哈希白名单
         tab._rebuild_subdirs(acc)
         # 默认只有 personal_emoji 勾选
         selected = tab._selected_subdir_paths()

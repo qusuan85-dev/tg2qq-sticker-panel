@@ -551,7 +551,7 @@ def run_selftest() -> int:
 
     # 6.5) V2 模块导入（验证打包时新模块被收集；缺了会导致「导入」页/收图热键崩溃）
     try:
-        from src.core import qq_importer
+        from src.core import onebot_importer, qq_importer
         from src.ui import (  # noqa: F401
             capture_controller, category_tab, import_preview_dialog, qq_import_tab,
         )
@@ -561,10 +561,12 @@ def run_selftest() -> int:
             and hasattr(qq_importer, "build_sources_from_paths")
             and callable(qq_importer.list_emoji_subdirs)
             and callable(qq_importer.scan_candidates)
+            and hasattr(qq_importer, "keeps_hash_name")
+            and callable(onebot_importer.OneBotClient)
         )
-        record("V2 模块（导入引擎/收图/分类页/预览）", ok)
+        record("V2 模块（导入/收图/分类/预览/OneBot）", ok)
     except Exception as exc:  # noqa: BLE001
-        record("V2 模块（导入引擎/收图/分类页/预览）", False, f"{type(exc).__name__}: {exc}")
+        record("V2 模块（导入/收图/分类/预览/OneBot）", False, f"{type(exc).__name__}: {exc}")
 
     # 7) 账号同步链路：Telethon + 代理支持（国内网络必须能走代理，否则登录必失败）
     try:

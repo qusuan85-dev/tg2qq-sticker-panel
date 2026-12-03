@@ -773,6 +773,10 @@ class ManagerDialog(QDialog):
             default_inbox_pack=(self._inbox_edit.text().strip()
                                 if getattr(self, "_inbox_edit", None) is not None
                                 else self._config.default_inbox_pack),
+            # V2.2 OneBot 在「QQ/本地导入」页编辑，设置页保存时原样保留
+            onebot_http_url=self._config.onebot_http_url,
+            onebot_access_token=self._config.onebot_access_token,
+            onebot_fetch_count=self._config.onebot_fetch_count,
         ).validated()
 
     # ------------------------------------------------------------------ #

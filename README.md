@@ -48,6 +48,26 @@
 
 ---
 
+## 🧹 V2.2 默认表情过滤 + OneBot 11 云端收藏拉取
+
+### 第一部分：过滤 QQ 默认/系统表情（本地缓存扫描）
+- **路径黑名单**（相对路径任意层级，忽略大小写）：`sysface / sys_face / system / default / official / qqface / yellowface / super_emoji / superface / lottie / magic / poke / vas / aio / tab / icon / cover / banner / res / global / thumb`
+- **哈希白名单**（UI 勾选「过滤 QQ 默认/系统表情（仅保留哈希缓存）」，默认开）：丢弃纯数字 ID（`^\d{1,6}$`）与系统前缀命名（`face_/sface_/sys_/emoji_/icon_/tab_/cover_/btn_/bg_/u1f_`），仅保留主干含连续 16~64 位十六进制哈希的收藏缓存文件。**仅对 NTQQ 缓存扫描生效，本地文件夹导入不启用。**
+- **雪碧图/小图兜底**：体积 <5KB 且非动图跳过；宽高同时 <80px 跳过；长宽比 >3.5 跳过。
+- **预览 Tooltip**：悬停显示 相对路径 / 原始文件名 / 分辨率 / 体积，便于发现漏网默认表情时补黑名单。
+
+### 第二部分：OneBot 11 HTTP 精准拉取云端收藏（NapCat / LLOneBot / SnowLuma）
+- 配置项（`config.json`，均带默认值）：`onebot_http_url`(`http://127.0.0.1:3000`)、`onebot_access_token`、`onebot_fetch_count`(500)。
+- 客户端 `src/core/onebot_importer.py`：**强制直连**（`proxy=None, trust_env=False`，绝不复用 Telegram 代理）；
+  - `test_connection()` → `POST /get_login_info`（5s 超时），区分连接被拒 / 401·403 Token / 超时；
+  - `fetch_custom_face_urls()` → `POST /fetch_custom_face`（15s），兼容 `data` 为字符串数组或 `{url|file|src}` 字典数组，去重保序；协议端不支持时提示明确；
+  - 并发下载（上限 6，UA、跳过代理、单张 15s、失败重试 1 次）→ **魔数识别真实格式** → MD5 与库去重；静态转透明 PNG、GIF 保动画、动态 WebP 走 FFmpeg 转 GIF；单张失效不中断，汇总「成功 / 失效 / 无法识别」。
+- UI：QQ 导入页内「OneBot 接口精准拉取」子标签——地址/Token/数量/目标分组 + 测试连接 + 拉取并预览（复用同一预览勾选弹窗，本地已存在项**默认不勾选并标注「已存在」**），导入后 `meta.json` 记 `"source": "onebot"` 并刷新面板。
+
+**V2.2 自检**：`system_filter_test.py`(22) · `onebot_test.py`(16，用本地 `http.server` 模拟协议端)。
+
+---
+
 ## ⚠️ 功能验证状态（请先看这里）
 
 | 功能 | 状态 | 说明 |
