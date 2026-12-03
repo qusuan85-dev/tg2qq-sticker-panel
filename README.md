@@ -68,6 +68,20 @@
 
 ---
 
+## 🎨 V2.3 界面视觉统一（暗色设计系统）
+
+新增 `src/ui/theme.py` 作为**唯一视觉来源**，功能不变、纯视觉重构：
+
+- **设计令牌**：颜色（`C`）、字号阶梯（`FS`）、圆角（`R`）、间距（`SP`）集中管理，改一处全局生效；
+- **矢量图标**：用 `Segoe Fluent Icons` 取代 emoji（⚙ ☑ 等），基线对齐、高 DPI 锐利、可按状态着色；
+- **全局主题**：`theme.install(app)` 在窗口创建前装好 Fusion 暗色调色板 + 全局 QSS，连 `QMessageBox` / `QInputDialog` 等系统弹窗也一并暗色化；
+- **深色标题栏**：`win32.window_helper.use_dark_titlebar()`（DWM，Win10 1809+ / Win11，失败静默降级），消除暗色内容配亮白标题栏的割裂感；
+- 悬浮面板 / 管理窗口 / 账号页 / 分类页 / QQ 导入页 / 预览弹窗 / 托盘全部改用统一令牌与图标。
+
+**回归**：V2/V2.1/V2.2 全部自检仍全绿（v2_ui 29 / preview 22 / two_phase 6 / capture 12 / system_filter 22 / onebot 16 / scanner 21 / v2_import 57），stage1 19/19，`--selftest` 全部通过。
+
+---
+
 ## ⚠️ 功能验证状态（请先看这里）
 
 | 功能 | 状态 | 说明 |
