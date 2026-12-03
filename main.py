@@ -78,6 +78,12 @@ class Application:
         self.qt_app.setApplicationDisplayName(APP_NAME)
         self.qt_app.setQuitOnLastWindowClosed(False)
 
+        # 统一视觉层：Fusion + 暗色调色板 + 全局 QSS + 字体。
+        # 必须在任何窗口创建之前装好，否则先建出来的控件会用系统默认样式快照。
+        from src.ui import theme
+
+        theme.install(self.qt_app)
+
         icon = _resource_icon()
         if icon is not None:
             self.qt_app.setWindowIcon(icon)

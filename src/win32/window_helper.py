@@ -26,6 +26,7 @@ __all__ = [
     "restore_foreground", "is_window", "get_window_process_id",
     "get_window_process_name", "get_window_title", "get_integrity_rid",
     "is_elevated", "check_ui_access", "get_cursor_pos", "get_window_rect",
+    "use_dark_titlebar",
 ]
 
 # ---------------------------------------------------------------- 常量与类型别名
@@ -476,3 +477,41 @@ def get_window_rect(hwnd: int) -> tuple[int, int, int, int] | None:
     if not _user32.GetWindowRect(_HWND_TYPE(target), ctypes.byref(rect)):
         return None
     return (int(rect.left), int(rect.top), int(rect.right), int(rect.bottom))
+
+
+# ------------------------------------------------------ 公共 API：窗口外观
+
+
+def use_dark_titlebar(hwnd: int) -> bool:
+    """把窗口标题栏切成深色（Win10 1809+ / Win11），失败返回 False。
+
+    为什么需要它：主界面走的是全暗色 QSS，但窗口边框与标题栏由 DWM 绘制 ——
+    不显式声明的话，暗色内容配一条亮白标题栏，割裂感非常明显。
+
+    实现细节：
+    * Windows 10 1809~1909 用属性号 19，20H1 之后是 20，两个都试（失败不算错）；
+    * ``dwmapi`` 在极老系统上可能不存在，所以是延迟加载、异常一律吞掉 ——
+      标题栏颜色属于"锦上添花"，绝不能因此影响窗口创建；
+    * 必须在窗口句柄创建之后、显示之前调用（Qt 里是 ``showEvent`` 或 ``winId()`` 之后）。
+    """
+    target = _as_hwnd(hwnd)
+    if not target:
+        return False
+    try:
+        dwmapi = ctypes.WinDLL("dwmapi", use_last_error=True)
+    except OSError:
+        return False
+    enabled = ctypes.c_int(1)
+    for attribute in (20, 19):
+        try:
+            result = dwmapi.DwmSetWindowAttribute(
+                _HWND_TYPE(target),
+                ctypes.c_int(attribute),
+                ctypes.byref(enabled),
+                ctypes.sizeof(enabled),
+            )
+        except Exception:  # noqa: BLE001 - 属性不支持时继续试下一个
+            continue
+        if result == 0:
+            return True
+    return False

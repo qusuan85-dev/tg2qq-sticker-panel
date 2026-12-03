@@ -28,11 +28,13 @@ from pathlib import Path
 from typing import Optional
 
 from PySide6.QtCore import (
+    QEasingCurve,
     QEvent,
     QRect,
     QSize,
     Qt,
     QTimer,
+    QVariantAnimation,
     Signal,
 )
 from PySide6.QtGui import (
@@ -63,17 +65,32 @@ TILE_SIZE = 72
 #: 悬停多久后才开始播放动图（规格书要求 80ms）
 HOVER_DELAY_MS = 80
 
+#: 悬停高亮的渐变时长（毫秒）。太短会"闪"，太长会跟不上鼠标扫过的速度。
+HOVER_ANIM_MS = 110
+
 #: 同时最多允许几路动画在跑。正常只会是 1 路；留 2 是为了容忍
 #: "鼠标快速从 A 划到 B" 时 A 的离开事件晚于 B 的进入事件这种竞态。
 MAX_CONCURRENT_MOVIES = 2
 
-#: 视觉参数（与 floating_panel 的主题保持一致）
-_RADIUS = 10
-_BG_IDLE = QColor(0, 0, 0, 0)
-_BG_HOVER = QColor(53, 55, 60)          # #35373C
-_BORDER_HOVER = QColor(46, 196, 182)     # #2EC4B6 accent
-_BORDER_PRESSED = QColor(20, 128, 168)   # #1480A8 accent-dark
-_TEXT_DIM = QColor(154, 160, 166)        # #9AA0A6
+#: 视觉参数（与 floating_panel 的主题保持一致；颜色取自 theme.C，避免两处色值漂移）
+_RADIUS = 12
+_BG_HOVER = QColor(255, 255, 255, 20)       # 8% 白：暗底上"微微亮起"
+_BG_PRESSED = QColor(255, 255, 255, 34)
+_BORDER_IDLE = QColor(255, 255, 255, 0)       # 常态不描边：让贴纸本身"浮"在卡片上
+_BORDER_HOVER = QColor(46, 196, 182)         # #2EC4B6 accent
+_BORDER_PRESSED = QColor(20, 128, 168)       # #1480A8 accent-dark
+_TEXT_DIM = QColor(115, 123, 134)            # #737B86
+
+
+def _mix(base: QColor, target: QColor, t: float) -> QColor:
+    """线性插值两个颜色（含 alpha）。用于悬停渐变，避免直接跳色。"""
+    t = max(0.0, min(1.0, t))
+    return QColor(
+        int(base.red() + (target.red() - base.red()) * t),
+        int(base.green() + (target.green() - base.green()) * t),
+        int(base.blue() + (target.blue() - base.blue()) * t),
+        int(base.alpha() + (target.alpha() - base.alpha()) * t),
+    )
 
 #: 全局计数器：当前有多少个 QMovie 处于运行状态（诊断/测试用）
 _active_movies: "weakref.WeakSet[StickerTile]" = weakref.WeakSet()
@@ -136,6 +153,13 @@ class StickerTile(QWidget):
         self._hovered = False
         self._pressed_button: Optional[Qt.MouseButton] = None
         self._pending_play = False
+        self._hover_t = 0.0
+
+        # 悬停渐变：只驱动自绘的两个颜色值，不触发任何布局/子控件重排
+        self._hover_anim = QVariantAnimation(self)
+        self._hover_anim.setDuration(HOVER_ANIM_MS)
+        self._hover_anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self._hover_anim.valueChanged.connect(self._on_hover_anim)
 
         # 80ms 延迟定时器：鼠标划过不加载，真正停留才播放
         self._hover_timer = QTimer(self)
@@ -205,9 +229,9 @@ class StickerTile(QWidget):
     # ------------------------------------------------------------------ #
 
     def enterEvent(self, event: QEvent) -> None:  # noqa: N802 - Qt 命名
-        """鼠标移入：只有动图才安排延迟播放。"""
+        """鼠标移入：点亮底色并安排延迟播放。"""
         self._hovered = True
-        self.update()
+        self._animate_hover(1.0)
         if self._is_animated() and self._movie is None:
             self._pending_play = True
             self._hover_timer.start()
@@ -218,9 +242,28 @@ class StickerTile(QWidget):
         self._hovered = False
         self._pending_play = False
         self._hover_timer.stop()
+        self._animate_hover(0.0)
         self.stop_preview()
-        self.update()
         super().leaveEvent(event)
+
+    def _animate_hover(self, target: float) -> None:
+        """把悬停进度渐变到 ``target``（0=常态，1=高亮）。"""
+        try:
+            self._hover_anim.stop()
+            self._hover_anim.setStartValue(float(self._hover_t))
+            self._hover_anim.setEndValue(float(target))
+            self._hover_anim.start()
+        except Exception:  # noqa: BLE001 - 动画不可用时直接跳变，功能不受影响
+            self._hover_t = target
+            self.update()
+
+    def _on_hover_anim(self, value) -> None:
+        """动画帧回调：只更新进度并请求重绘。"""
+        try:
+            self._hover_t = float(value)
+        except (TypeError, ValueError):
+            self._hover_t = 1.0
+        self.update()
 
     def _is_animated(self) -> bool:
         """是否需要/能够播放动图。
@@ -314,10 +357,13 @@ class StickerTile(QWidget):
     # ------------------------------------------------------------------ #
 
     def paintEvent(self, event: QEvent) -> None:  # noqa: N802 - Qt 命名
-        """自绘圆角底 + 居中图像 + 悬停描边。
+        """自绘圆角底 + 居中图像 + 渐变悬停描边。
 
         用自绘而不是 ``QLabel``：可以精确控制圆角裁剪、悬停高亮与"动图/静图"
         两种来源的绘制路径，避免嵌套控件带来的额外布局开销。
+
+        悬停的高亮不是"一刀切"地换颜色，而是按 ``_hover_t`` 插值：底色透明度
+        与描边色都随动画推进，所以鼠标扫过时是一串连续的亮起，而不是硬切。
         """
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
@@ -327,31 +373,37 @@ class StickerTile(QWidget):
         path = QPainterPath()
         path.addRoundedRect(rect.adjusted(1, 1, -1, -1), _RADIUS, _RADIUS)
 
-        # 背景：悬停时点亮
-        if self._hovered:
-            painter.fillPath(path, _BG_HOVER)
-        elif self._pressed_button is not None:
-            painter.fillPath(path, _BG_HOVER)
+        pressed = self._pressed_button is not None
+        progress = 1.0 if pressed else self._hover_t
 
-        # 图像：有动图帧就画动图，否则画静态缩略图
+        # 背景：常态完全透明，悬停时按进度淡淡亮起
+        if pressed:
+            painter.fillPath(path, _BG_PRESSED)
+        elif progress > 0.001:
+            painter.fillPath(path, _mix(QColor(255, 255, 255, 0), _BG_HOVER, progress))
+
+        # 图像：有动图帧就画动图，否则画静态缩略图；按下时轻微缩小，制造"被按下去"的手感
         pixmap = self._movie_frame if self._movie_frame is not None else self._scaled_static()
         if pixmap is not None and not pixmap.isNull():
             painter.save()
             painter.setClipPath(path)
             target = QRect(0, 0, pixmap.width(), pixmap.height())
             target.moveCenter(rect.center())
+            if pressed:
+                shrink = 2
+                target.adjust(shrink, shrink, -shrink, -shrink)
             painter.drawPixmap(target, pixmap)
             painter.restore()
         else:
             self._paint_placeholder(painter, rect)
 
-        # 描边：悬停 accent，按下 accent-dark
-        if self._pressed_button is not None:
-            pen = QPen(_BORDER_PRESSED, 2)
-        elif self._hovered:
-            pen = QPen(_BORDER_HOVER, 2)
+        # 描边：常态极淡（只用于在深色底上界定格子），悬停渐变到 accent
+        if pressed:
+            pen = QPen(_BORDER_PRESSED, 1.8)
+        elif progress > 0.001:
+            pen = QPen(_mix(_BORDER_IDLE, _BORDER_HOVER, progress), 1.6)
         else:
-            pen = QPen(QColor(63, 65, 71, 90), 1)  # #3F4147 半透明
+            pen = QPen(_BORDER_IDLE, 1.0)
         painter.setPen(pen)
         painter.setBrush(Qt.BrushStyle.NoBrush)
         painter.drawPath(path)

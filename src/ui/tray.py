@@ -34,6 +34,7 @@ from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 from ..config import data_dir, is_frozen, program_dir, resources_dir
 from ..models import AppConfig
 from ..win32.hotkey import parse_hotkey
+from .theme import C, icon
 
 __all__ = ["AUTOSTART_KEY_PATH", "AUTOSTART_VALUE_NAME", "TrayIcon",
            "autostart_command", "is_autostart_enabled", "set_autostart"]
@@ -205,21 +206,29 @@ class TrayIcon(QSystemTrayIcon):
 
     def _build_menu(self) -> None:
         """按规格顺序建菜单；QAction 以 self 为父对象，避免被 Python GC 提前回收。"""
-        self._action_toggle = self._add_action(f"呼出面板 ({self._hotkey_text})", self._on_toggle_panel)
+        self._action_toggle = self._add_action(
+            f"呼出面板 ({self._hotkey_text})", self._on_toggle_panel, "grid")
         self._menu.addSeparator()
-        self._action_manager = self._add_action("导入与设置…", self._on_open_manager)
-        self._action_data_dir = self._add_action("打开数据目录", self._open_data_dir)
+        self._action_manager = self._add_action("导入与设置…", self._on_open_manager, "settings")
+        self._action_data_dir = self._add_action("打开数据目录", self._open_data_dir, "folder_open")
         self._action_autostart = QAction("开机自启", self)
         self._action_autostart.setCheckable(True)
+        self._action_autostart.setIcon(icon("bolt", C.TEXT_2, 14))
         self._action_autostart.toggled.connect(self._on_autostart_toggled)
         self._menu.addAction(self._action_autostart)
         self._menu.addSeparator()
-        self._action_quit = self._add_action("退出", self._quit)
+        self._action_quit = self._add_action("退出", self._quit, "close")
         self._sync_actions()
 
-    def _add_action(self, text: str, callback: Callable[[], None]) -> QAction:
-        """追加一条普通动作；信号带 ``checked`` 参数，用默认参数吞掉。"""
+    def _add_action(self, text: str, callback: Callable[[], None],
+                    glyph: str = "") -> QAction:
+        """追加一条普通动作；信号带 ``checked`` 参数，用默认参数吞掉。
+
+        图标是"菜单里唯一的视觉锚点"：暗色托盘菜单如果全是纯文字，扫读全靠猜。
+        """
         action = QAction(text, self)
+        if glyph:
+            action.setIcon(icon(glyph, C.TEXT_2, 14))
         action.triggered.connect(lambda _checked=False: _call_safely(callback))
         self._menu.addAction(action)
         return action

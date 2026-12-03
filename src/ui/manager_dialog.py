@@ -25,13 +25,13 @@ from datetime import datetime, timezone
 from functools import partial
 from typing import Any, Optional
 
-from PySide6.QtCore import QObject, QThreadPool, QUrl, Qt, QRunnable, Signal
+from PySide6.QtCore import QObject, QSize, QThreadPool, QUrl, Qt, QRunnable, Signal
 from PySide6.QtGui import QDesktopServices, QIcon
 from PySide6.QtWidgets import (
     QAbstractItemView, QComboBox, QDialog, QDoubleSpinBox, QFrame, QGridLayout, QGroupBox,
     QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMessageBox, QPlainTextEdit, QProgressBar,
-    QPushButton, QScrollArea, QSlider, QSpinBox, QTableWidget, QTableWidgetItem, QTabWidget,
-    QVBoxLayout, QWidget,
+    QPushButton, QScrollArea, QSlider, QSpinBox, QStackedWidget, QTableWidget,
+    QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
 from ..config import describe_paths, resources_dir, save_config
@@ -40,6 +40,8 @@ from ..core.pipeline import STAGE_CONVERT, STAGE_DONE, STAGE_DOWNLOAD, ImportPip
 from ..core.tg_downloader import InvalidPackLinkError, TgDownloader, TgError, parse_pack_name
 from ..models import AppConfig, StickerPack
 from ..storage.library import PackStore
+from . import theme
+from .theme import C, FS, R, SP, icon
 
 try:  # 规格书写作 src/core/hotkey.py，实际 Win32 实现位于 src/win32/hotkey.py，两者都兼容
     from ..core.hotkey import parse_hotkey
@@ -58,30 +60,19 @@ _PATHS_HINT = describe_paths()                              # 设置页底部数
 _FFMPEG_HINT = ("请把 ffmpeg.exe 放到程序目录的 resources\\bin\\ 下（安装包已内置），"
                 "或下载 ffmpeg essentials 版后放入该目录。")
 
-MANAGER_STYLE = """
-QDialog { background:#1E1F22; color:#E6E7EA; font-family:"Microsoft YaHei UI","Microsoft YaHei","Noto Sans SC","Segoe UI"; font-size:10pt; }
-QLabel { color:#E6E7EA; background:transparent; } QLabel[state="dim"] { color:#9AA0A6; } QLabel[state="ok"] { color:#2EC4B6; } QLabel[state="danger"] { color:#E5484D; }
-QLabel#tokenWarn { color:#E5484D; background:#2A2226; border:1px solid #E5484D; border-radius:8px; padding:8px 12px; }
-QLabel#ffmpegWarn { color:#FFB4B6; background:#362226; border:1px solid #E5484D; border-radius:10px; padding:10px 12px; }
-QLineEdit, QPlainTextEdit, QComboBox, QSpinBox, QDoubleSpinBox { background:#2B2D31; color:#E6E7EA; border:1px solid #3F4147; border-radius:8px; padding:5px 8px; selection-background-color:#1480A8; selection-color:#FFFFFF; }
-QLineEdit:focus, QPlainTextEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus { border:1px solid #2EC4B6; }
-QLineEdit:disabled, QComboBox:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled { color:#6E7378; background:#26282C; border-color:#313338; }
-QPlainTextEdit#logPane { background:#232427; font-family:"Consolas","Microsoft YaHei UI"; font-size:9pt; }
-QComboBox::drop-down { border:none; width:18px; } QComboBox QAbstractItemView { background:#2B2D31; color:#E6E7EA; border:1px solid #3F4147; selection-background-color:#1480A8; outline:none; }
-QSpinBox::up-button, QDoubleSpinBox::up-button, QSpinBox::down-button, QDoubleSpinBox::down-button { width:16px; background:#35373C; border:none; }
-QPushButton { background:#2B2D31; color:#E6E7EA; border:1px solid #3F4147; border-radius:8px; padding:6px 14px; } QPushButton:hover { background:#35373C; } QPushButton:pressed { background:#3F4147; } QPushButton:disabled { color:#6E7378; background:#26282C; border-color:#313338; }
-QPushButton#primary { background:#1480A8; border:1px solid #1480A8; color:#FFFFFF; font-weight:600; } QPushButton#primary:hover { background:#2EC4B6; border-color:#2EC4B6; color:#102A32; } QPushButton#primary:disabled { background:#2A3B41; border-color:#2A3B41; color:#7C8A8E; }
-QPushButton#danger { color:#E5484D; border-color:#5A3034; } QPushButton#danger:hover { background:#3A2426; border-color:#E5484D; }
-QGroupBox { border:1px solid #3F4147; border-radius:10px; margin-top:14px; padding:12px 12px 10px 12px; background:#232427; } QGroupBox::title { subcontrol-origin:margin; subcontrol-position:top left; left:12px; padding:0 4px; color:#9AA0A6; }
-QTabWidget::pane { border:1px solid #3F4147; border-radius:10px; top:-1px; background:#1E1F22; } QTabBar::tab { background:#2B2D31; color:#9AA0A6; padding:8px 20px; margin-right:3px; border:1px solid #3F4147; border-bottom:none; border-top-left-radius:8px; border-top-right-radius:8px; }
-QTabBar::tab:selected { background:#35373C; color:#2EC4B6; } QTabBar::tab:hover { color:#E6E7EA; }
-QProgressBar { background:#2B2D31; border:1px solid #3F4147; border-radius:6px; text-align:center; color:#E6E7EA; min-height:14px; max-height:14px; font-size:8pt; } QProgressBar::chunk { background:#2EC4B6; border-radius:5px; } QProgressBar#convertBar::chunk { background:#1480A8; }
-QSlider::groove:horizontal { height:4px; background:#3F4147; border-radius:2px; } QSlider::sub-page:horizontal { background:#1480A8; border-radius:2px; } QSlider::handle:horizontal { background:#2EC4B6; width:14px; height:14px; margin:-6px 0; border-radius:7px; } QSlider::handle:horizontal:hover { background:#3BDFD0; }
-QTableWidget { background:#2B2D31; alternate-background-color:#26282C; color:#E6E7EA; gridline-color:#3F4147; border:1px solid #3F4147; border-radius:10px; } QTableWidget::item:selected { background:#1480A8; color:#FFFFFF; } QHeaderView::section { background:#35373C; color:#9AA0A6; border:none; border-right:1px solid #3F4147; border-bottom:1px solid #3F4147; padding:7px 6px; } QTableCornerButton::section { background:#35373C; border:none; }
-QScrollArea { border:none; background:transparent; } QScrollBar:vertical { background:transparent; width:10px; margin:2px; } QScrollBar::handle:vertical { background:#3F4147; border-radius:5px; min-height:24px; } QScrollBar::handle:vertical:hover { background:#4A4D54; }
-QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height:0; } QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background:transparent; } QScrollBar:horizontal { height:10px; background:transparent; margin:2px; } QScrollBar::handle:horizontal { background:#3F4147; border-radius:5px; min-width:24px; } QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal { width:0; }
-QMessageBox { background:#1E1F22; } QMessageBox QLabel { color:#E6E7EA; }
-"""
+#: 侧边导航项：(标题, 图标, 一句话说明 —— 显示在页面标题下方)
+_NAV_ITEMS = (
+    ("导入贴纸", "download", "粘贴 t.me/addstickers 链接，批量下载并转成 QQ 可用的表情"),
+    ("QQ/本地导入", "folder_open", "扫描 NTQQ 本地缓存、OneBot 云端收藏，或直接选文件夹"),
+    ("分类整理", "grid", "建分组、批量移动、给表情打中文关键词，方便面板里搜得到"),
+    ("套图管理", "image", "查看占用与更新时间，更新、置顶或删除整套贴纸"),
+    ("基础设置", "settings", "Token、代理、快捷键、发送行为与转码参数"),
+    ("账号同步", "user", "登录自己的 Telegram 账号，一次性列出全部已安装贴纸包"),
+)
+
+#: 全局样式统一由 :mod:`src.ui.theme` 提供（唯一色彩来源）
+MANAGER_STYLE = theme.MANAGER_QSS
+
 
 
 # --------------------------------------------------------------------------- #
@@ -93,26 +84,52 @@ def _set_state(label: QLabel, state: str) -> None:
     Qt 的坑：动态属性变化**不会**自动重算样式，必须 unpolish + polish 一次，
     否则颜色保持旧值（大量"样式不生效"的 bug 都源于此）。
     """
-    if label.property("state") != state:
-        label.setProperty("state", state)
-        label.style().unpolish(label)
-        label.style().polish(label)
-        label.update()
+    theme.set_prop(label, "state", state)
 
 
 def _button(text: str, slot: Any = None, *, primary: bool = False, danger: bool = False,
-            checkable: bool = False) -> QPushButton:
-    """构造暗色按钮，可选连槽（``checkable`` 时连 ``toggled``）。"""
+            ghost: bool = False, checkable: bool = False, glyph: str = "",
+            glyph_color: Optional[str] = None, tip: str = "") -> QPushButton:
+    """构造统一规格的按钮。
+
+    :param glyph: 图标名（见 :data:`src.ui.theme.ICONS`）。按钮文字左侧的图标比
+        纯文字更容易被扫读，也让六个页面的工具栏看起来是一套东西。
+    """
     button = QPushButton(text)
     button.setCursor(Qt.CursorShape.PointingHandCursor)
     if primary:
         button.setObjectName("primary")
     elif danger:
         button.setObjectName("danger")
+    elif ghost:
+        button.setObjectName("ghost")
+    if glyph:
+        color = glyph_color or (
+            C.ACCENT_INK if primary else C.DANGER if danger else C.TEXT_2
+        )
+        button.setIcon(icon(glyph, color, 14))
+        button.setIconSize(QSize(14, 14))
+    if tip:
+        button.setToolTip(tip)
     if checkable:
         button.setCheckable(True)
     if slot is not None:
         (button.toggled if checkable else button.clicked).connect(slot)
+    return button
+
+
+def _icon_button(glyph: str, tip: str, slot: Any = None, *, size: int = 30) -> QPushButton:
+    """纯图标方按钮（表格行操作、刷新之类占位敏感的位置用）。"""
+    button = QPushButton()
+    button.setObjectName("iconButton")
+    button.setFixedSize(size, size)
+    button.setIcon(icon(glyph, C.TEXT_2, 15))
+    button.setIconSize(QSize(15, 15))
+    button.setToolTip(tip)
+    button.setAccessibleName(tip)
+    button.setCursor(Qt.CursorShape.PointingHandCursor)
+    if slot is not None:
+        button.clicked.connect(slot)
     return button
 
 
@@ -124,19 +141,59 @@ def _dim(text: str = "") -> QLabel:
     return label
 
 
+def _note(text: str, kind: str = "info") -> QLabel:
+    """带底色的提示条：``kind`` ∈ {info, warn, danger}。
+
+    取代原来散落在各页的 ``label.setStyleSheet("background:#2A2226...")`` ——
+    内联样式会绕过设计令牌，是"同一种警告在不同页面偏色"的根源。
+    """
+    label = QLabel(text)
+    label.setObjectName({"info": "noteInfo", "warn": "noteWarn"}.get(kind, "noteDanger"))
+    label.setWordWrap(True)
+    label.setTextFormat(Qt.TextFormat.RichText)
+    label.setTextInteractionFlags(Qt.TextInteractionFlag.TextBrowserInteraction)
+    return label
+
+
+def _pill(text: str) -> QLabel:
+    """小药丸标签（统计数字、来源标记）。"""
+    label = QLabel(text)
+    label.setObjectName("pill")
+    return label
+
+
+def _section(text: str) -> QLabel:
+    """小节标题（表单分组上方的小号全大写感标题）。"""
+    label = QLabel(text)
+    label.setProperty("role", "section")
+    return label
+
+
 def _group(title: str) -> tuple[QGroupBox, QGridLayout]:
-    """构造统一内边距的「标题 + 网格表单」分组框。"""
+    """构造统一内边距的「标题 + 网格表单」分组框。
+
+    左列标签固定宽度对齐，右列控件拉伸 —— 表单看起来"有列"，
+    而不是每行标签宽度随文字长度跳动。
+    """
     box = QGroupBox(title)
     grid = QGridLayout(box)
-    grid.setContentsMargins(14, 12, 14, 12)
-    grid.setHorizontalSpacing(10)
-    grid.setVerticalSpacing(8)
+    grid.setContentsMargins(16, 16, 16, 14)
+    grid.setHorizontalSpacing(12)
+    grid.setVerticalSpacing(10)
+    grid.setColumnMinimumWidth(0, 92)
     return box, grid
 
 
 def _field(grid: QGridLayout, row: int, text: str, widget: QWidget) -> None:
-    """表单第 ``row`` 行放「标签 + 控件」，并让控件列可伸展。"""
-    grid.addWidget(QLabel(text), row, 0)
+    """表单第 ``row`` 行放「标签 + 控件」，并让控件列可伸展。
+
+    标签左对齐（而不是右对齐贴住控件）：多组表单上下叠放时，左对齐的标签会形成
+    一条稳定的竖直参考线，右对齐则因为每行文字宽度不同而参差。
+    """
+    label = QLabel(text)
+    label.setProperty("state", "dim")
+    label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+    grid.addWidget(label, row, 0)
     grid.addWidget(widget, row, 1)
     grid.setColumnStretch(1, 1)
 
@@ -360,6 +417,72 @@ class _FfmpegWorker(_SafeWorker):
 
 
 # --------------------------------------------------------------------------- #
+# 左侧导航（替代 QTabWidget）
+# --------------------------------------------------------------------------- #
+class _SideNav(QObject):
+    """管理窗口的左侧导航栏 + 页面堆栈。
+
+    为什么不用 ``QTabWidget``：六个中文页签横排时，标题栏一行就会被切得很碎；
+    竖排导航有空间放图标与分组，也更符合"设置中心"的信息层级。
+
+    对外保留 ``QTabWidget`` 的最小接口（``count`` / ``tabText`` /
+    ``setCurrentIndex`` / ``currentIndex``），所以调用方（以及离屏冒烟测试）
+    完全不需要改。
+    """
+
+    currentChanged = Signal(int)
+
+    def __init__(self, stack: QStackedWidget, rail_layout: QVBoxLayout,
+                 parent: Optional[QObject] = None) -> None:
+        super().__init__(parent)
+        self._stack = stack
+        self._rail_layout = rail_layout
+        self._buttons: list[tuple[QPushButton, str]] = []
+        self._titles: list[str] = []
+
+    def add_page(self, page: QWidget, title: str, glyph: str) -> QPushButton:
+        """追加一页，并在导航栏生成对应按钮。"""
+        index = len(self._buttons)
+        button = QPushButton(title)
+        button.setObjectName("NavItem")
+        button.setCursor(Qt.CursorShape.PointingHandCursor)
+        button.setIcon(icon(glyph, C.TEXT_2, 15))
+        button.setIconSize(QSize(15, 15))
+        button.setFixedHeight(34)
+        button.setToolTip(title)
+        button.clicked.connect(lambda _checked=False, i=index: self.setCurrentIndex(i))
+        self._stack.addWidget(page)
+        self._rail_layout.addWidget(button)
+        self._buttons.append((button, glyph))
+        self._titles.append(title)
+        return button
+
+    # -- QTabWidget 兼容接口 ------------------------------------------- #
+    def count(self) -> int:
+        """页数。"""
+        return len(self._titles)
+
+    def tabText(self, index: int) -> str:
+        """第 ``index`` 页的标题。"""
+        return self._titles[index] if 0 <= index < len(self._titles) else ""
+
+    def currentIndex(self) -> int:
+        """当前页序号。"""
+        return self._stack.currentIndex()
+
+    def setCurrentIndex(self, index: int) -> None:
+        """切换页面，并同步导航按钮的图标颜色与高亮底。"""
+        if not (0 <= index < len(self._buttons)):
+            return
+        self._stack.setCurrentIndex(index)
+        for position, (button, glyph) in enumerate(self._buttons):
+            active = position == index
+            button.setIcon(icon(glyph, C.ACCENT if active else C.TEXT_2, 15))
+            theme.set_prop(button, "active", active)
+        self.currentChanged.emit(index)
+
+
+# --------------------------------------------------------------------------- #
 # 主对话框
 # --------------------------------------------------------------------------- #
 class ManagerDialog(QDialog):
@@ -395,8 +518,21 @@ class ManagerDialog(QDialog):
         self._last_progress_key: Optional[tuple[str, int, int]] = None
         self.setWindowTitle("导入与设置 — TG2QQ 贴纸面板")
         self.setWindowIcon(_window_icon())
-        self.resize(760, 620)
-        self.setMinimumSize(680, 560)
+        # 尺寸自适应：小屏 / 高缩放（1366×768 @125%、1920×1080 @150%）下
+        # 固定 940×680 会超出可用区域，导致标题栏跑到屏幕外拖不回来。
+        width, height = 940, 680
+        try:
+            from PySide6.QtGui import QGuiApplication
+
+            screen = QGuiApplication.primaryScreen()
+            if screen is not None:
+                available = screen.availableGeometry()
+                width = max(780, min(width, available.width() - 80))
+                height = max(540, min(height, available.height() - 80))
+        except Exception:  # noqa: BLE001 - 取不到屏幕信息就用默认值
+            pass
+        self.resize(width, height)
+        self.setMinimumSize(780, 540)
         self.setStyleSheet(MANAGER_STYLE)
         self._build_ui()
         self._apply_config_to_widgets()
@@ -434,6 +570,23 @@ class ManagerDialog(QDialog):
                 self._qq_import_tab._refresh_pack_combos()
             except Exception:  # noqa: BLE001
                 pass
+        self._refresh_rail_stats()
+
+    def _refresh_rail_stats(self) -> None:
+        """导航栏底部显示本地库规模（"我有多少东西"是最常被问的问题之一）。"""
+        label = getattr(self, "_rail_stats", None)
+        if label is None:
+            return
+        try:
+            stats = self._store.stats()
+            packs = int(stats.get("packs", 0))
+            stickers = int(stats.get("stickers", 0))
+        except Exception:  # noqa: BLE001
+            return
+        if packs:
+            label.setText(f"{packs} 个套图\n{stickers} 张贴纸")
+        else:
+            label.setText("本地库为空")
 
     def open_import_tab(self) -> None:
         """切到「导入贴纸」页并把焦点放到链接输入框。"""
@@ -465,24 +618,165 @@ class ManagerDialog(QDialog):
     def showEvent(self, event: Any) -> None:
         """每次显示时重新读盘：面板/托盘在别处导入或删除过套图后，表格要跟着更新。"""
         super().showEvent(event)
+        # 本窗口带原生标题栏：不声明深色模式的话，暗色内容配一条亮白标题栏很割裂
+        try:
+            from ..win32 import window_helper
+
+            window_helper.use_dark_titlebar(int(self.winId()))
+        except Exception:  # noqa: BLE001 - 纯外观，失败不影响功能
+            pass
         self.refresh()
 
     # ------------------------------------------------------------------ #
     # 界面搭建
     # ------------------------------------------------------------------ #
     def _build_ui(self) -> None:
-        outer = QVBoxLayout(self); outer.setContentsMargins(12, 12, 12, 12); outer.setSpacing(8)
-        self._tabs = QTabWidget()  # 非 documentMode：避免窗口级框线画到页签上方
-        self._tabs.addTab(self._build_import_tab(), _TAB_TITLES[0])
-        self._tabs.addTab(self._build_qq_import_tab(), _TAB_TITLES[1])
-        self._tabs.addTab(self._build_category_tab(), _TAB_TITLES[2])
-        self._tabs.addTab(self._build_manage_tab(), _TAB_TITLES[3])
-        self._tabs.addTab(self._build_settings_tab(), _TAB_TITLES[4])
-        self._tabs.addTab(self._build_account_tab(), _TAB_TITLES[5])
-        outer.addWidget(self._tabs, 1)
-        footer = _dim("数据目录：" + _PATHS_HINT["data_dir"])
-        footer.setToolTip("便携模式：整个 data 目录可直接拷贝备份")
-        outer.addWidget(footer)
+        """窗口骨架：左侧导航 + 右侧页面 + 底部数据目录条。
+
+        之前是 ``QTabWidget`` 一横排——六个中文页签把标题栏切得很碎，且没有位置
+        写页面说明。改成竖排导航后，"我在哪一页 / 这一页做什么"由导航高亮 + 页面
+        标题共同回答，信息层级立刻清晰。
+        """
+        root = QVBoxLayout(self)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
+
+        body = QHBoxLayout()
+        body.setContentsMargins(0, 0, 0, 0)
+        body.setSpacing(0)
+        root.addLayout(body, 1)
+
+        # ---------- 左侧导航 ----------
+        rail = QFrame(self)
+        rail.setObjectName("NavRail")
+        rail.setFixedWidth(190)
+        rail_layout = QVBoxLayout(rail)
+        rail_layout.setContentsMargins(12, SP.XL, 12, SP.LG)
+        rail_layout.setSpacing(2)
+
+        brand = QWidget(rail)
+        brand_row = QHBoxLayout(brand)
+        brand_row.setContentsMargins(4, 0, 0, 0)
+        brand_row.setSpacing(SP.MD)
+        badge = QLabel(brand)
+        badge.setPixmap(icon("image", C.ACCENT, 18).pixmap(18, 18))
+        brand_row.addWidget(badge)
+        brand_text = QVBoxLayout()
+        brand_text.setSpacing(0)
+        app_name = QLabel("贴纸面板", brand)
+        app_name.setStyleSheet(f"font-size:{FS.BODY}px; font-weight:600; color:{C.TEXT};")
+        app_sub = QLabel("TG2QQ", brand)
+        app_sub.setObjectName("AppSubtitle")
+        brand_text.addWidget(app_name)
+        brand_text.addWidget(app_sub)
+        brand_row.addLayout(brand_text, 1)
+        rail_layout.addWidget(brand)
+        rail_layout.addSpacing(SP.LG)
+        rail_layout.addWidget(_section("工作区"))
+
+        self._stack = QStackedWidget(self)
+        self._tabs = _SideNav(self._stack, rail_layout, self)
+        self._stack.currentChanged.connect(self._on_page_changed)
+
+        for index, (title, glyph, _desc) in enumerate(_NAV_ITEMS):
+            page = [
+                self._build_import_tab,
+                self._build_qq_import_tab,
+                self._build_category_tab,
+                self._build_manage_tab,
+                self._build_settings_tab,
+                self._build_account_tab,
+            ][index]()
+            self._tabs.add_page(self._wrap_page(page, _NAV_ITEMS[index]), title, glyph)
+
+        rail_layout.addStretch(1)
+        divider = QFrame(rail)
+        divider.setObjectName("divider")
+        divider.setFixedHeight(1)
+        rail_layout.addWidget(divider)
+        rail_layout.addSpacing(SP.MD)
+        self._rail_stats = QLabel("", rail)
+        self._rail_stats.setProperty("role", "caption")
+        self._rail_stats.setWordWrap(True)
+        rail_layout.addWidget(self._rail_stats)
+        body.addWidget(rail)
+
+        # ---------- 右侧内容 ----------
+        content = QWidget(self)
+        content_layout = QVBoxLayout(content)
+        content_layout.setContentsMargins(0, 0, 0, 0)
+        content_layout.setSpacing(0)
+        content_layout.addWidget(self._stack, 1)
+        content_layout.addWidget(self._build_footer(content))
+        body.addWidget(content, 1)
+
+        self._tabs.setCurrentIndex(0)
+
+    def _wrap_page(self, page: QWidget, meta: tuple[str, str, str]) -> QWidget:
+        """给一页套上「大标题 + 一句话说明」的页头。
+
+        说明文字不是装饰：导入、分类、账号同步三个页面的前置条件差别很大，
+        写在页头比塞进正文第一行的灰字更容易被读到。
+        """
+        title, _glyph, desc = meta
+        host = QWidget()
+        host.setObjectName("PageBody")
+        layout = QVBoxLayout(host)
+        layout.setContentsMargins(SP.XXL, SP.XL + 2, SP.XXL, SP.LG)
+        layout.setSpacing(SP.SM)
+
+        heading = QLabel(title, host)
+        heading.setProperty("role", "h1")
+        layout.addWidget(heading)
+
+        caption = QLabel(desc, host)
+        caption.setProperty("role", "caption")
+        caption.setWordWrap(True)
+        layout.addWidget(caption)
+        layout.addSpacing(SP.SM)
+        layout.addWidget(page, 1)
+        return host
+
+    def _build_footer(self, parent: QWidget) -> QWidget:
+        """底部信息条：数据目录 + 一键打开。
+
+        便携版用户最常问"我的贴纸到底存在哪"，直接摆在窗口底部比藏进设置页更好。
+        """
+        footer = QFrame(parent)
+        footer.setObjectName("AppBar")
+        footer.setFixedHeight(34)
+        row = QHBoxLayout(footer)
+        row.setContentsMargins(SP.XXL, 0, SP.LG, 0)
+        row.setSpacing(SP.MD)
+
+        path = QLabel(f"数据目录 · {_PATHS_HINT['data_dir']}", footer)
+        path.setProperty("role", "caption")
+        path.setToolTip("便携模式：整个 data 目录可直接拷贝备份")
+        row.addWidget(path, 1)
+
+        open_btn = _button("打开", self._open_data_dir_quick, ghost=True, glyph="folder_open")
+        open_btn.setFixedHeight(24)
+        open_btn.setToolTip("用资源管理器打开数据目录")
+        row.addWidget(open_btn)
+        return footer
+
+    def _open_data_dir_quick(self) -> None:
+        """底部「打开」按钮：目录还没创建时给提示，不弹空白资源管理器。"""
+        from pathlib import Path
+
+        target = Path(_PATHS_HINT["data_dir"])
+        if not target.is_dir():
+            self._warn("数据目录还不存在：导入一套贴纸后会自动创建。")
+            return
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(target)))
+
+    def _on_page_changed(self, index: int) -> None:
+        """切换页面时刷新该页数据（懒创建的页面在这一刻才真正开始读盘）。"""
+        if index == 2 and self._category_tab is not None:
+            try:
+                self._category_tab.refresh()
+            except Exception:  # noqa: BLE001
+                pass
 
     def _build_qq_import_tab(self) -> QWidget:
         """页 2：扫描 NTQQ 本地缓存 / 本地文件夹导入（V2）。"""
@@ -529,106 +823,231 @@ class ManagerDialog(QDialog):
 
     def _build_import_tab(self) -> QWidget:
         """页 1：粘贴链接 → 后台导入，双进度条 + 实时日志。"""
-        page = QWidget(); layout = QVBoxLayout(page)
-        layout.setContentsMargins(14, 14, 14, 14); layout.setSpacing(9)
-        # Token 缺失提示行（有 Token 时整行隐藏）
-        self._token_warn = QWidget(); warn_row = QHBoxLayout(self._token_warn)
-        warn_row.setContentsMargins(0, 0, 0, 0); warn_row.setSpacing(8)
-        self._token_warn_text = QLabel(
-            '尚未填写 Bot Token，无法导入。请到 <a href="%s" style="color:#2EC4B6;">@BotFather</a> '
-            "创建机器人并复制 Token（点链接会用默认浏览器打开）。" % _BOTFATHER_URL)
-        self._token_warn_text.setObjectName("tokenWarn"); self._token_warn_text.setWordWrap(True)
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        layout.setContentsMargins(0, 0, 0, 4)
+        layout.setSpacing(SP.LG)
+
+        # ---- Token 缺失提示（有 Token 时整块隐藏）----
+        self._token_warn = QWidget(page)
+        warn_row = QHBoxLayout(self._token_warn)
+        warn_row.setContentsMargins(0, 0, 0, 0)
+        warn_row.setSpacing(SP.MD)
+        self._token_warn_text = _note(
+            '尚未填写 Bot Token，无法导入。请到 <a href="%s" '
+            'style="color:%s; text-decoration:none;">@BotFather</a> 创建机器人并复制 Token'
+            "（点链接会用默认浏览器打开）。" % (_BOTFATHER_URL, C.ACCENT),
+            "danger",
+        )
         self._token_warn_text.setOpenExternalLinks(False)  # 自己接管，保证用默认浏览器打开
         self._token_warn_text.linkActivated.connect(
             lambda url: QDesktopServices.openUrl(QUrl(url)))
         warn_row.addWidget(self._token_warn_text, 1)
-        warn_row.addWidget(_button("去设置页填写", self.open_settings_tab), 0,
-                           Qt.AlignmentFlag.AlignTop)
+        warn_row.addWidget(
+            _button("去设置页填写", self.open_settings_tab, glyph="settings"),
+            0,
+            Qt.AlignmentFlag.AlignTop,
+        )
         layout.addWidget(self._token_warn)
-        layout.addWidget(_dim("把贴纸包链接粘到下面，一行一个：https://t.me/addstickers/xxx"
-                              "（也接受 @短名 / 纯短名；无法识别的行会被跳过并记录日志）。"))
-        self._links_edit = QPlainTextEdit()
+
+        # ---- 链接输入 ----
+        layout.addWidget(_section("贴纸包链接"))
+        layout.addWidget(_dim("一行一个：https://t.me/addstickers/xxx（也接受 @短名 / 纯短名；"
+                              "无法识别的行会被跳过并记入日志）。"))
+        self._links_edit = QPlainTextEdit(page)
+        self._links_edit.setObjectName("monoPane")
         self._links_edit.setPlaceholderText(
             "https://t.me/addstickers/AnimatedHeartOK\nhttps://t.me/addstickers/comics_stickers")
-        self._links_edit.setMinimumHeight(96)
+        self._links_edit.setMinimumHeight(92)
         layout.addWidget(self._links_edit, 1)
-        self._import_btn = _button("开始导入", self._on_import_clicked, primary=True)
-        self._cancel_btn = _button("取消", self._on_cancel_clicked); self._cancel_btn.setEnabled(False)
-        self._retry_btn = _button("失败重试", self._on_retry_clicked)
+
+        # ---- 主操作 ----
+        self._import_btn = _button("开始导入", self._on_import_clicked, primary=True,
+                                   glyph="download")
+        self._import_btn.setMinimumHeight(32)
+        self._cancel_btn = _button("取消", self._on_cancel_clicked, ghost=True, glyph="close")
+        self._cancel_btn.setEnabled(False)
+        self._retry_btn = _button("失败重试", self._on_retry_clicked, glyph="refresh")
         self._retry_btn.setVisible(False)
-        buttons = QHBoxLayout(); buttons.setSpacing(8)
+        buttons = QHBoxLayout()
+        buttons.setSpacing(SP.MD)
         for button in (self._import_btn, self._cancel_btn, self._retry_btn):
             buttons.addWidget(button)
-        buttons.addStretch(1); layout.addLayout(buttons)
-        # 规格书要求的"下载 / 转码 双进度条"
-        progress_box = QGroupBox("进度"); grid = QGridLayout(progress_box)
-        grid.setContentsMargins(12, 8, 12, 10)
-        grid.setHorizontalSpacing(10); grid.setVerticalSpacing(6)
-        grid.addWidget(QLabel("下载"), 0, 0)
-        self._download_bar = QProgressBar(); self._download_bar.setRange(0, 100)
-        grid.addWidget(self._download_bar, 0, 1)
-        grid.addWidget(QLabel("转码"), 1, 0)
-        self._convert_bar = QProgressBar(); self._convert_bar.setObjectName("convertBar")
-        self._convert_bar.setRange(0, 100)
-        grid.addWidget(self._convert_bar, 1, 1); grid.setColumnStretch(1, 1)
-        layout.addWidget(progress_box)
-        self._status_label = QLabel("就绪"); _set_state(self._status_label, "dim")
-        self._status_label.setWordWrap(True); layout.addWidget(self._status_label)
-        layout.addWidget(_dim("运行日志"))
-        self._log = QPlainTextEdit(); self._log.setObjectName("logPane")
-        self._log.setReadOnly(True); self._log.setMinimumHeight(120)
+        buttons.addStretch(1)
+        layout.addLayout(buttons)
+
+        # ---- 进度（规格书要求的"下载 / 转码 双进度条"）----
+        progress_card = QFrame(page)
+        progress_card.setObjectName("card")
+        progress_grid = QGridLayout(progress_card)
+        progress_grid.setContentsMargins(SP.XL, SP.LG, SP.XL, SP.LG)
+        progress_grid.setHorizontalSpacing(SP.LG)
+        progress_grid.setVerticalSpacing(SP.MD)
+        progress_grid.setColumnMinimumWidth(0, 40)
+
+        for row, (label_text, bar_name) in enumerate((("下载", "download"), ("转码", "convert"))):
+            label = QLabel(label_text, progress_card)
+            label.setProperty("state", "dim")
+            progress_grid.addWidget(label, row, 0)
+            bar = QProgressBar(progress_card)
+            bar.setRange(0, 100)
+            bar.setValue(0)
+            bar.setTextVisible(False)
+            if bar_name == "convert":
+                bar.setObjectName("convertBar")
+            progress_grid.addWidget(bar, row, 1)
+            pct = QLabel("0%", progress_card)
+            pct.setProperty("role", "caption")
+            pct.setFixedWidth(38)
+            pct.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+            progress_grid.addWidget(pct, row, 2)
+            if bar_name == "download":
+                self._download_bar, self._download_pct = bar, pct
+            else:
+                self._convert_bar, self._convert_pct = bar, pct
+        progress_grid.setColumnStretch(1, 1)
+        layout.addWidget(progress_card)
+
+        # ---- 状态行 ----
+        self._status_label = QLabel("就绪", page)
+        _set_state(self._status_label, "dim")
+        self._status_label.setWordWrap(True)
+        layout.addWidget(self._status_label)
+
+        # ---- 日志 ----
+        log_head = QHBoxLayout()
+        log_head.setSpacing(SP.MD)
+        log_head.addWidget(_section("运行日志"))
+        log_head.addStretch(1)
+        clear_btn = _button("清空", self._clear_log, ghost=True)
+        clear_btn.setFixedHeight(24)
+        log_head.addWidget(clear_btn)
+        layout.addLayout(log_head)
+
+        self._log = QPlainTextEdit(page)
+        self._log.setObjectName("logPane")
+        self._log.setReadOnly(True)
+        self._log.setMinimumHeight(118)
         self._log.setMaximumBlockCount(2000)  # 长时间运行也不会吃满内存
         layout.addWidget(self._log, 1)
         return page
 
+    def _clear_log(self) -> None:
+        """清空运行日志（只清显示，不影响任何任务状态）。"""
+        self._log.clear()
+        self._append_log("日志", "已清空显示")
+
+    def _sync_progress_labels(self) -> None:
+        """把进度条数值同步到右侧百分比文字（QSS 里关掉了条内文字，避免挤压）。"""
+        for bar, label in (
+            (getattr(self, "_download_bar", None), getattr(self, "_download_pct", None)),
+            (getattr(self, "_convert_bar", None), getattr(self, "_convert_pct", None)),
+        ):
+            if bar is None or label is None:
+                continue
+            span = bar.maximum() - bar.minimum()
+            value = 0 if span <= 0 else int(bar.value() * 100 / span)
+            label.setText(f"{max(0, min(100, value))}%")
+
     def _build_manage_tab(self) -> QWidget:
-        """页 2：套图表格 + 打开目录/更新/删除/置顶。"""
-        page = QWidget(); layout = QVBoxLayout(page)
-        layout.setContentsMargins(14, 14, 14, 14); layout.setSpacing(9)
-        self._packs_stats = QLabel(""); _set_state(self._packs_stats, "dim")
-        self._open_dir_btn = _button("打开目录", self._on_open_dir)
-        self._update_btn = _button("更新套图", self._on_update_pack)
-        self._delete_btn = _button("删除套图", self._on_delete_pack, danger=True)
-        self._top_btn = _button("置顶", self._on_move_to_top)
-        header = QHBoxLayout(); header.setSpacing(8); header.addWidget(self._packs_stats, 1)
+        """页 4：套图表格 + 打开目录/更新/删除/置顶。"""
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        layout.setContentsMargins(0, 0, 0, 4)
+        layout.setSpacing(SP.LG)
+
+        # ---- 工具栏：左侧统计，右侧动作 ----
+        self._packs_stats = QLabel("", page)
+        _set_state(self._packs_stats, "dim")
+        self._open_dir_btn = _button("打开目录", self._on_open_dir, glyph="folder_open")
+        self._update_btn = _button("更新套图", self._on_update_pack, glyph="refresh")
+        self._delete_btn = _button("删除套图", self._on_delete_pack, danger=True, glyph="delete")
+        self._top_btn = _button("置顶", self._on_move_to_top, glyph="pin")
+        header = QHBoxLayout()
+        header.setSpacing(SP.MD)
+        header.addWidget(self._packs_stats, 1)
         for button in (self._open_dir_btn, self._update_btn, self._delete_btn, self._top_btn):
+            button.setMinimumHeight(30)
             header.addWidget(button)
         layout.addLayout(header)
-        self._packs_table = QTableWidget(0, len(_TABLE_HEADERS))
+
+        # ---- 表格 ----
+        self._packs_table = QTableWidget(0, len(_TABLE_HEADERS), page)
         self._packs_table.setHorizontalHeaderLabels(list(_TABLE_HEADERS))
+        # 数字列的表头也右对齐：否则表头居左、数字居右，眼睛要来回跳
+        for column in (2, 3, 4):
+            header_item = self._packs_table.horizontalHeaderItem(column)
+            if header_item is not None:
+                header_item.setTextAlignment(
+                    Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         self._packs_table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self._packs_table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self._packs_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        self._packs_table.setAlternatingRowColors(True); self._packs_table.setShowGrid(False)
+        self._packs_table.setAlternatingRowColors(True)
+        self._packs_table.setShowGrid(False)
         self._packs_table.verticalHeader().setVisible(False)
-        self._packs_table.verticalHeader().setDefaultSectionSize(28)
+        # 34px 行高：28 太挤（中文上下贴边），40 又会让 10 个套图占满一屏
+        self._packs_table.verticalHeader().setDefaultSectionSize(34)
+        self._packs_table.setFrameShape(QFrame.Shape.NoFrame)
         header_view = self._packs_table.horizontalHeader()
         header_view.setHighlightSections(False)
+        header_view.setFixedHeight(34)
         for column in range(len(_TABLE_HEADERS)):
             header_view.setSectionResizeMode(
                 column, QHeaderView.ResizeMode.Stretch if column == 1
                 else QHeaderView.ResizeMode.ResizeToContents)
         header_view.setStretchLastSection(False)
         layout.addWidget(self._packs_table, 1)
-        self._empty_label = QLabel("还没有导入任何套图。\n"
-                                   "切换到「导入贴纸」页，把 t.me/addstickers/... 链接粘进去就能开始。")
+
+        # ---- 空状态（图标 + 标题 + 说明 + 引导按钮）----
+        self._empty_state = QWidget(page)
+        empty_layout = QVBoxLayout(self._empty_state)
+        empty_layout.setContentsMargins(0, 40, 0, 40)
+        empty_layout.setSpacing(SP.MD)
+        empty_layout.setAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop)
+
+        empty_icon = QLabel(self._empty_state)
+        empty_icon.setPixmap(icon("image", C.SURFACE_4, 40).pixmap(40, 40))
+        empty_icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        empty_layout.addWidget(empty_icon, 0, Qt.AlignmentFlag.AlignHCenter)
+
+        empty_title = QLabel("还没有导入任何套图", self._empty_state)
+        empty_title.setObjectName("emptyTitle")
+        empty_title.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        empty_layout.addWidget(empty_title)
+
+        self._empty_label = QLabel(
+            "把 t.me/addstickers/... 链接粘到「导入贴纸」页，或者直接扫描电脑版 QQ 的收藏表情。",
+            self._empty_state,
+        )
+        self._empty_label.setObjectName("emptyHint")
         self._empty_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self._empty_label.setProperty("state", "dim"); self._empty_label.setWordWrap(True)
-        layout.addWidget(self._empty_label, 1)
+        self._empty_label.setWordWrap(True)
+        # 固定宽度：交给布局自己算的话，wordWrap 的 QLabel 会被压成一根"细长条"，
+        # 四五行断句看起来很局促（QLabel 的 sizeHint 对自动换行文本并不可靠）
+        self._empty_label.setFixedWidth(420)
+        empty_layout.addWidget(self._empty_label, 0, Qt.AlignmentFlag.AlignHCenter)
+
+        go_import = _button("去导入贴纸", lambda: self._tabs.setCurrentIndex(0),
+                            primary=True, glyph="download")
+        go_import.setMinimumHeight(30)
+        empty_layout.addWidget(go_import, 0, Qt.AlignmentFlag.AlignHCenter)
+        layout.addWidget(self._empty_state, 1)
         return page
 
     def _build_settings_tab(self) -> QWidget:
-        """页 3：Token / 代理 / 热键 / 发送键 / 延迟 / 转码参数。"""
+        """页 5：Token / 代理 / 热键 / 发送键 / 延迟 / 转码参数。"""
         page = QWidget(); outer = QVBoxLayout(page); outer.setContentsMargins(0, 0, 0, 0)
-        scroll = QScrollArea(); scroll.setWidgetResizable(True)
+        scroll = QScrollArea(page); scroll.setWidgetResizable(True)
+        scroll.setObjectName("PageScroll")
         scroll.setFrameShape(QFrame.Shape.NoFrame)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         inner = QWidget(); layout = QVBoxLayout(inner)
-        layout.setContentsMargins(14, 12, 14, 14); layout.setSpacing(10)
+        layout.setContentsMargins(0, 0, 4, 4); layout.setSpacing(SP.LG)
         scroll.setWidget(inner); outer.addWidget(scroll, 1)
-        self._ffmpeg_warn = QLabel("")  # ffmpeg 缺失警告（后台探测结果驱动）
-        self._ffmpeg_warn.setObjectName("ffmpegWarn")
-        self._ffmpeg_warn.setWordWrap(True); self._ffmpeg_warn.setVisible(False)
+        # ffmpeg 缺失警告（后台探测结果驱动）
+        self._ffmpeg_warn = _note("", "danger")
+        self._ffmpeg_warn.setVisible(False)
         layout.addWidget(self._ffmpeg_warn)
         # Bot Token：密文输入 + 显示开关 + 后台测试连接
         token_box, token_grid = _group("Bot Token")
@@ -701,12 +1120,16 @@ class ManagerDialog(QDialog):
         transcode_grid.addWidget(
             _dim("以上参数只影响之后新转码的贴纸，已有成品不会被重新处理。"), 3, 1)
         layout.addWidget(transcode_box)
-        self._save_btn = _button("保存设置", self._on_save_clicked, primary=True)
+        # 保存条：左侧主按钮，右侧结果文字；下方留 8px，避免贴住页面底边
+        self._save_btn = _button("保存设置", self._on_save_clicked, primary=True, glyph="save")
+        self._save_btn.setMinimumHeight(34)
         self._save_status = QLabel(""); _set_state(self._save_status, "dim")
         self._save_status.setWordWrap(True)
-        save_row = QHBoxLayout(); save_row.setSpacing(10)
-        save_row.addWidget(self._save_btn, 0); save_row.addWidget(self._save_status, 1)
-        layout.addLayout(save_row); layout.addStretch(1)
+        save_row = QHBoxLayout(); save_row.setSpacing(SP.LG)
+        save_row.addWidget(self._save_btn, 0)
+        save_row.addWidget(self._save_status, 1)
+        layout.addLayout(save_row)
+        layout.addStretch(1)
         return page
 
     # ------------------------------------------------------------------ #
@@ -927,6 +1350,7 @@ class ManagerDialog(QDialog):
         for bar in (self._download_bar, self._convert_bar):
             bar.setRange(0, 1); bar.setValue(0)
         self._set_import_running(True)
+        self._sync_progress_labels()
         self._status_label.setText("准备开始…"); _set_state(self._status_label, "dim")
         self._append_log("开始", f"共 {len(links)} 个{'更新' if mode == 'update' else '导入'}任务，"
                                  "已转入后台线程")
@@ -954,11 +1378,13 @@ class ManagerDialog(QDialog):
             for bar in (self._download_bar, self._convert_bar):
                 if bar.value() != bar.maximum():
                     bar.setValue(bar.maximum())
+            self._sync_progress_labels()
             self._status_label.setText(message or "完成")
             _set_state(self._status_label, "ok")
             return
         if message:
             self._status_label.setText(message); _set_state(self._status_label, "dim")
+        self._sync_progress_labels()
         self._append_progress_log(stage, done, total, message)
 
     def _append_progress_log(self, stage: str, done: int, total: int, message: str) -> None:
@@ -977,6 +1403,7 @@ class ManagerDialog(QDialog):
         self._append_log("任务", f"开始处理 {link}")
         for bar in (self._download_bar, self._convert_bar):
             bar.setRange(0, 1); bar.setValue(0)
+        self._sync_progress_labels()
 
     def _on_link_done(self, link: str, result: object, error: str) -> None:
         """单个链接结束：写摘要日志、累计失败链接、成功后 emit packs_changed。"""
@@ -1089,14 +1516,14 @@ class ManagerDialog(QDialog):
                     self._packs_table.setItem(row, column, item)
             has_packs = bool(self._packs)
             self._packs_table.setVisible(has_packs)
-            self._empty_label.setVisible(not has_packs)
+            self._empty_state.setVisible(not has_packs)
             self._packs_stats.setText(
                 f"共 {len(self._packs)} 个套图 / {total_stickers} 张贴纸 / "
                 f"占用 {_format_bytes(total_bytes)}" if has_packs else "还没有本地套图")
             _set_state(self._packs_stats, "dim")
         except Exception as exc:  # noqa: BLE001 - 表格刷新失败不该让窗口崩掉
             self._append_log("错误", f"刷新套图表失败：{type(exc).__name__}")
-            self._packs_table.setVisible(False); self._empty_label.setVisible(True)
+            self._packs_table.setVisible(False); self._empty_state.setVisible(True)
 
     def _selected_pack_name(self) -> str:
         """当前选中行的套图名；没有选中时返回空串。"""
@@ -1216,6 +1643,8 @@ class ManagerDialog(QDialog):
         detail = message or "未找到可用的 ffmpeg"
         if isinstance(info, FfmpegInfo) and not info.ok:
             detail = f"{info.summary()}（路径：{info.path}）"
-        self._ffmpeg_warn.setText("⚠ 转码组件不可用：" + detail + "\n" + _FFMPEG_HINT)
+        # _note 是 RichText：换行必须写成 <br>，否则会挤成一整段
+        self._ffmpeg_warn.setText(
+            f"<b>转码组件不可用</b>：{detail}<br>{_FFMPEG_HINT}")
         self._ffmpeg_warn.setVisible(True)
         self._append_log("错误", "ffmpeg 不可用，视频贴纸将无法转码")

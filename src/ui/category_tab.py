@@ -34,10 +34,38 @@ from PySide6.QtWidgets import (
 
 from ..models import AppConfig, StickerItem, StickerPack
 from ..storage.library import PackStore
+from .theme import C, FS, SP, icon, set_prop
 
 __all__ = ["CategoryTab"]
 
 _ITEM_ROLE = int(Qt.ItemDataRole.UserRole)  # 存 item.index
+
+
+def _btn(text: str, glyph: str = "", *, primary: bool = False, danger: bool = False,
+         tip: str = "") -> QPushButton:
+    """本页统一按钮：可选图标 + 语义色，避免每个按钮各写一遍 setObjectName。"""
+    button = QPushButton(text)
+    button.setCursor(Qt.CursorShape.PointingHandCursor)
+    if primary:
+        button.setObjectName("primary")
+    elif danger:
+        button.setObjectName("danger")
+    if glyph:
+        color = C.ACCENT_INK if primary else C.DANGER if danger else C.TEXT_2
+        button.setIcon(icon(glyph, color, 14))
+        button.setIconSize(QSize(14, 14))
+    if tip:
+        button.setToolTip(tip)
+        button.setAccessibleName(tip)
+    button.setMinimumHeight(30)
+    return button
+
+
+def _section(text: str) -> QLabel:
+    """小节标题（与主题里的 ``role=section`` 对应）。"""
+    label = QLabel(text)
+    label.setProperty("role", "section")
+    return label
 
 
 # --------------------------------------------------------------------------- #
@@ -188,84 +216,114 @@ class CategoryTab(QWidget):
     # ------------------------------------------------------------------ #
     def _build_ui(self) -> None:
         outer = QHBoxLayout(self)
-        outer.setContentsMargins(4, 4, 4, 4)
-        outer.setSpacing(8)
+        outer.setContentsMargins(0, 0, 0, 4)
+        outer.setSpacing(0)
         splitter = QSplitter(Qt.Orientation.Horizontal)
+        splitter.setChildrenCollapsible(False)
+        splitter.setHandleWidth(10)
 
         # ---- 左侧：分组列表 ----
         left = QWidget()
         lv = QVBoxLayout(left)
         lv.setContentsMargins(0, 0, 0, 0)
-        lv.setSpacing(6)
-        lv.addWidget(QLabel("分组"))
+        lv.setSpacing(SP.MD)
+        lv.addWidget(_section("分组"))
         self._group_list = QListWidget()
         self._group_list.setDragDropMode(QAbstractItemView.DragDropMode.InternalMove)
+        self._group_list.setUniformItemSizes(True)
+        # 套图名可能很长：右端省略号比"直接截断到半个字"更易读
+        self._group_list.setTextElideMode(Qt.TextElideMode.ElideRight)
+        self._group_list.setWordWrap(False)
+        # 横向滚动条在这里没有意义（只会让列表底部多一条"多余的线"）
+        self._group_list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self._group_list.currentRowChanged.connect(self._on_group_selected)
         self._group_list.model().rowsMoved.connect(self._persist_group_order)
         lv.addWidget(self._group_list, 1)
+
         grp_btns = QHBoxLayout()
-        self._new_btn = QPushButton("新建")
+        grp_btns.setSpacing(SP.SM)
+        self._new_btn = _btn("新建", "add", primary=True)
         self._new_btn.clicked.connect(self._create_group)
-        self._rename_btn = QPushButton("重命名")
+        self._rename_btn = _btn("重命名", "tag")
         self._rename_btn.clicked.connect(self._rename_group)
-        self._del_group_btn = QPushButton("删除")
+        self._del_group_btn = _btn("删除", "delete", danger=True)
         self._del_group_btn.clicked.connect(self._delete_group)
-        grp_btns.addWidget(self._new_btn)
-        grp_btns.addWidget(self._rename_btn)
-        grp_btns.addWidget(self._del_group_btn)
+        for button in (self._new_btn, self._rename_btn, self._del_group_btn):
+            grp_btns.addWidget(button)
         lv.addLayout(grp_btns)
+
         order_btns = QHBoxLayout()
-        self._up_btn = QPushButton("上移")
+        order_btns.setSpacing(SP.SM)
+        self._up_btn = _btn("", "up_arrow", tip="上移")
         self._up_btn.clicked.connect(lambda: self._move_group(-1))
-        self._down_btn = QPushButton("下移")
+        self._down_btn = _btn("", "down_arrow", tip="下移")
         self._down_btn.clicked.connect(lambda: self._move_group(1))
-        order_btns.addWidget(self._up_btn)
-        order_btns.addWidget(self._down_btn)
+        for button in (self._up_btn, self._down_btn):
+            button.setFixedWidth(38)
+            order_btns.addWidget(button)
+        order_btns.addStretch(1)
+        order_note = QLabel("拖拽可排序", left)
+        order_note.setProperty("role", "caption")
+        order_btns.addWidget(order_note)
         lv.addLayout(order_btns)
         splitter.addWidget(left)
 
         # ---- 右侧：表情网格 ----
         right = QWidget()
         rv = QVBoxLayout(right)
-        rv.setContentsMargins(0, 0, 0, 0)
-        rv.setSpacing(6)
-        self._title_label = QLabel("请选择左侧分组")
-        self._title_label.setStyleSheet("font-weight:600;")
-        rv.addWidget(self._title_label)
+        rv.setContentsMargins(SP.LG, 0, 0, 0)
+        rv.setSpacing(SP.MD)
+
+        title_row = QHBoxLayout()
+        title_row.setSpacing(SP.MD)
+        self._title_label = QLabel("请选择左侧分组", right)
+        self._title_label.setProperty("role", "h2")
+        title_row.addWidget(self._title_label)
+        self._count_pill = QLabel("", right)
+        self._count_pill.setObjectName("pill")
+        self._count_pill.setVisible(False)
+        title_row.addWidget(self._count_pill)
+        title_row.addStretch(1)
+        rv.addLayout(title_row)
+
         self._grid = _DropListWidget()
         self._grid.setViewMode(QListWidget.ViewMode.IconMode)
         self._grid.setResizeMode(QListWidget.ResizeMode.Adjust)
         self._grid.setMovement(QListWidget.Movement.Static)
         self._grid.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
-        self._grid.setIconSize(QSize(72, 72))
-        self._grid.setGridSize(QSize(84, 96))
-        self._grid.setSpacing(4)
+        self._grid.setIconSize(QSize(64, 64))
+        self._grid.setGridSize(QSize(88, 104))
+        self._grid.setSpacing(2)
         self._grid.files_dropped.connect(self._on_files_dropped)
         rv.addWidget(self._grid, 1)
 
         ops = QHBoxLayout()
-        self._select_all_btn = QPushButton("全选")
+        ops.setSpacing(SP.SM)
+        self._select_all_btn = _btn("全选", "check")
         self._select_all_btn.clicked.connect(self._grid.selectAll)
-        self._move_btn = QPushButton("移动到…")
+        self._move_btn = _btn("移动到…", "right")
         self._move_btn.clicked.connect(self._batch_move)
-        self._copy_btn = QPushButton("复制到…")
+        self._copy_btn = _btn("复制到…", "copy")
         self._copy_btn.clicked.connect(self._batch_copy)
-        self._tag_btn = QPushButton("编辑标签")
+        self._tag_btn = _btn("编辑标签", "tag")
         self._tag_btn.clicked.connect(self._batch_tag)
-        self._del_items_btn = QPushButton("批量删除")
+        self._del_items_btn = _btn("批量删除", "delete", danger=True)
         self._del_items_btn.clicked.connect(self._batch_delete)
-        for b in (self._select_all_btn, self._move_btn, self._copy_btn, self._tag_btn, self._del_items_btn):
-            ops.addWidget(b)
+        for button in (self._select_all_btn, self._move_btn, self._copy_btn,
+                       self._tag_btn, self._del_items_btn):
+            ops.addWidget(button)
         ops.addStretch(1)
         rv.addLayout(ops)
-        self._status = QLabel("提示：可把图片 / GIF 直接拖到此处导入当前分组")
-        self._status.setStyleSheet("color:#9AA0A6;")
+
+        self._status = QLabel("提示：可把图片 / GIF 直接拖到此处导入当前分组", right)
+        self._status.setProperty("role", "caption")
+        self._status.setWordWrap(True)
         rv.addWidget(self._status)
         splitter.addWidget(right)
 
-        splitter.setStretchFactor(0, 1)
-        splitter.setStretchFactor(1, 2)
-        splitter.setSizes([220, 520])
+        splitter.setStretchFactor(0, 0)
+        splitter.setStretchFactor(1, 1)
+        splitter.setSizes([216, 620])
         outer.addWidget(splitter)
 
     # ------------------------------------------------------------------ #
@@ -285,7 +343,12 @@ class CategoryTab(QWidget):
         self._group_list.blockSignals(True)
         self._group_list.clear()
         for pack in self._packs:
-            label = f"{pack.title or pack.name}  ({pack.sticker_count})"
+            title = pack.title or pack.name
+            # 手动截断而不是只依赖 elide：Qt 在"图标模式 + 无 sizeHint"时偶尔
+            # 会把文字直接裁掉（连省略号都没有），先截好更稳
+            label = f"{title}  ({pack.sticker_count})"
+            if len(label) > 24:
+                label = label[:23] + "…"
             if pack.source != "telegram":
                 label = "★ " + label
             item = QListWidgetItem(label)
@@ -304,7 +367,9 @@ class CategoryTab(QWidget):
         else:
             self._current = None
             self._grid.clear()
-            self._title_label.setText("还没有分组，点「新建」创建一个")
+            self._title_label.setText("还没有分组")
+            self._count_pill.setVisible(False)
+            self._status.setText("点左侧「新建」创建第一个分组，之后就能把表情拖进来整理。")
 
     @Slot(int)
     def _on_group_selected(self, row: int) -> None:
@@ -322,9 +387,13 @@ class CategoryTab(QWidget):
         pack = self._current
         if pack is None:
             self._title_label.setText("请选择左侧分组")
+            self._count_pill.setVisible(False)
             return
         editable_hint = "" if pack.is_editable else "（Telegram 来源，改名/删除受限）"
-        self._title_label.setText(f"{pack.title or pack.name}  ·  {len(pack.items)} 张 {editable_hint}")
+        self._title_label.setText(pack.title or pack.name)
+        self._title_label.setToolTip(f"{pack.name}  {editable_hint}".strip())
+        self._count_pill.setText(f"{len(pack.items)} 张")
+        self._count_pill.setVisible(True)
         self._rename_btn.setEnabled(True)
         self._del_group_btn.setEnabled(pack.is_editable)
         for item in pack.items:
@@ -332,12 +401,16 @@ class CategoryTab(QWidget):
             thumb = self._store.thumb_path(pack, item)
             if thumb is not None:
                 qitem.setIcon(QIcon(str(thumb)))
-            label = item.emoji or (item.tags[0] if item.tags else str(item.index))
-            qitem.setText(label)
+            # 只在真的有标签时显示文字：默认 emoji 全是 😀，一格一个笑脸反而是噪音
+            qitem.setText(item.tags[0] if item.tags else "")
             qitem.setData(_ITEM_ROLE, item.index)
+            tips = [f"#{item.index:03d}"]
+            if item.emoji:
+                tips.append(item.emoji)
             if item.tags:
-                qitem.setToolTip("标签：" + "、".join(item.tags))
-            qitem.setSizeHint(QSize(80, 92))
+                tips.append("标签：" + "、".join(item.tags))
+            qitem.setToolTip("  ".join(tips))
+            qitem.setSizeHint(QSize(84, 92))
             self._grid.addItem(qitem)
 
     # ------------------------------------------------------------------ #
