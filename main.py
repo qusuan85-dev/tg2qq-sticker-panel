@@ -552,12 +552,19 @@ def run_selftest() -> int:
     # 6.5) V2 模块导入（验证打包时新模块被收集；缺了会导致「导入」页/收图热键崩溃）
     try:
         from src.core import qq_importer
-        from src.ui import capture_controller, category_tab, qq_import_tab  # noqa: F401
+        from src.ui import (  # noqa: F401
+            capture_controller, category_tab, import_preview_dialog, qq_import_tab,
+        )
 
-        ok = callable(qq_importer.detect_qq_accounts) and hasattr(qq_importer, "build_sources_from_paths")
-        record("V2 模块（导入引擎/收图/分类页）", ok)
+        ok = (
+            callable(qq_importer.detect_qq_accounts)
+            and hasattr(qq_importer, "build_sources_from_paths")
+            and callable(qq_importer.list_emoji_subdirs)
+            and callable(qq_importer.scan_candidates)
+        )
+        record("V2 模块（导入引擎/收图/分类页/预览）", ok)
     except Exception as exc:  # noqa: BLE001
-        record("V2 模块（导入引擎/收图/分类页）", False, f"{type(exc).__name__}: {exc}")
+        record("V2 模块（导入引擎/收图/分类页/预览）", False, f"{type(exc).__name__}: {exc}")
 
     # 7) 账号同步链路：Telethon + 代理支持（国内网络必须能走代理，否则登录必失败）
     try:

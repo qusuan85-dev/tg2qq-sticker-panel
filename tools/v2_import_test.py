@@ -147,13 +147,14 @@ def main() -> int:
         check("过滤小碎片(<1KB)", "tiny.bin" not in found, str(found))
         check("过滤非图片", "readme.txt" not in found, str(found))
         # small_img 通过扫描（>=1KB 且魔数 ok），但归一化时因 <32px 被拒
-        check("小尺寸图通过初扫", "small_img.png" in found, str(found))
+        # 小尺寸图（24x24）在新精准过滤下于扫描阶段即被剔除（任一边 <48px）
+        check("小尺寸图扫描阶段被过滤", "small_img.png" not in found, str(found))
 
         # --- 3. 归一化入库 ---
         print("\n[3] 归一化入库")
         outcome = importer.import_sources(sources, "test_pack", pack_title="测试分组", source="local_folder")
         check("新增张数=5", outcome.added == 5, outcome.summary())
-        check("忽略无效=1(小尺寸)", outcome.skipped_invalid == 1, outcome.summary())
+        check("扫描阶段已无无效项", outcome.skipped_invalid == 0, outcome.summary())
         pack = store.load_pack("test_pack")
         check("分组存在", pack is not None)
         check("贴纸数=5", pack is not None and len(pack.items) == 5, str(len(pack.items) if pack else None))

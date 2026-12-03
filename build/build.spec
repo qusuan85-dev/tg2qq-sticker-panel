@@ -82,6 +82,7 @@ hiddenimports: list[str] = [
     "src.ui.account_tab",
     "src.ui.qq_import_tab",
     "src.ui.category_tab",
+    "src.ui.import_preview_dialog",
     "src.ui.capture_controller",
     "src.ui.tray",
     "src.ui.hotkey_bridge",
