@@ -18,6 +18,7 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
     var alpha by mutableFloatStateOf(prefs.floatingAlpha)
     var autoCollapse by mutableStateOf(prefs.autoCollapse)
     var storageText by mutableStateOf("")
+    var mediaStoreMode by mutableStateOf(prefs.mediaStoreMode)
 
     init { refreshStorage() }
 
@@ -36,5 +37,10 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
     fun clearThumbs() {
         repo.clearThumbCache()
         refreshStorage()
+    }
+
+    fun setCompatMode(enabled: Boolean) {
+        mediaStoreMode = enabled
+        prefs.mediaStoreMode = enabled
     }
 }

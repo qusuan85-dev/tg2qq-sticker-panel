@@ -53,3 +53,24 @@ cd android
 1. PC 端托盘「同步到手机…」→ 生成二维码（内含 `url`+`token`）；
 2. 手机「同步」页扫码 → 自动填充地址与 Token → 「开始同步」增量拉取；
 3. 「设置」授予悬浮窗权限 → 「启动悬浮球」→ 在微信/QQ 中单击表情粘贴发送。
+
+---
+
+## 真机修复记录（v1.1）
+
+**问题：输入法显示【图片】但 QQ 粘贴无反应。** 根因是 FileProvider 私有 URI 未对输入法/QQ 授权，或对方拒绝读取。
+
+修复（`floating/StickerSender`，默认开启 MediaStore 兼容模式）：
+- **主通道 = MediaStore 兼容写入**：把图片写入系统相册临时条目 `Pictures/StickerVault/sticker_<时间戳>.ext`
+  （`IS_PENDING=1` 写入 → 置 0 提交），用其**公开 content:// URI** 写剪贴板；发送前删除上一次的临时 URI，不污染相册。
+- **MIME 严格**：gif→`image/gif`、png→`image/png`、jpg→`image/jpeg`；若底层是 webp 先转真实 PNG；绝不出现 `application/octet-stream`。
+- **动态授权**：遍历 `InputMethodManager.enabledInputMethodList` 的全部已启用输入法包名（覆盖搜狗/微信输入法/百度/讯飞/Gboard）+ `com.tencent.mobileqq` + `com.tencent.mm`，统一 `grantUriPermission(..., FLAG_GRANT_READ_URI_PERMISSION)`。
+- **瞬时获焦**：点击时临时去掉 `FLAG_NOT_FOCUSABLE` → 写剪贴板 → 约 80ms 后恢复并收起面板；Toast「已复制，点键盘【图片】发送」。
+- **设置页开关**：「MediaStore 兼容模式（推荐）/ FileProvider 纯净模式」。
+- **长按兜底**：长按表情弹菜单——分享到 QQ / 分享到微信（`ACTION_SEND` + 读权限）/ 放大预览。
+
+**悬浮窗 UI 重构：**
+- 面板**水平居中、宽 94%**、圆角 20dp、贴近底部；高度约屏高 **40%**，4 列网格 + 纵向滚动（至少完整 3 行）。
+- **浅色主题默认**（面板 `#F4F5F7` / 卡片白 `#FFFFFF` + 浅灰描边）；深色模式用 `#1C1F26` + `#2B303B`，杜绝纯黑配死白。
+- 删除文字标题栏；第 1 行为 40dp 紧凑工具栏（胶囊搜索框 + `✕` 收起）；第 2 行为 32dp 横向分组胶囊（全部 / 最近 / 套图分组名，选中态品牌色高亮）。
+

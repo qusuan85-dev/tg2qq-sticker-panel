@@ -66,5 +66,17 @@ fun SettingsScreen(vm: SettingsViewModel) {
 
         Text(vm.storageText, style = MaterialTheme.typography.bodyMedium)
         Button(onClick = { vm.clearThumbs() }) { Text("清理缩略图缓存") }
+
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("MediaStore 兼容模式（推荐）")
+                Text(
+                    "写入系统相册临时条目，兼容搜狗/QQ 读图；关闭则走 FileProvider 纯净模式。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Switch(checked = vm.mediaStoreMode, onCheckedChange = { vm.setCompatMode(it) })
+        }
     }
 }

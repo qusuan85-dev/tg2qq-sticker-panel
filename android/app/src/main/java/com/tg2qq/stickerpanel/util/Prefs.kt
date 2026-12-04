@@ -25,4 +25,14 @@ class Prefs(ctx: Context) {
     var lastServerToken: String
         get() = sp.getString("server_token", "").orEmpty()
         set(v) = sp.edit().putString("server_token", v).apply()
+
+    /** MediaStore 兼容模式（默认开启）：写系统相册临时条目，兼容搜狗/QQ 读图；关闭则走 FileProvider。 */
+    var mediaStoreMode: Boolean
+        get() = sp.getBoolean("media_store_mode", true)
+        set(v) = sp.edit().putBoolean("media_store_mode", v).apply()
+
+    /** 上一次写入相册的临时图片 uri（下次发送前删除，避免污染相册）。 */
+    var lastMediaUri: String
+        get() = sp.getString("last_media_uri", "").orEmpty()
+        set(v) = sp.edit().putString("last_media_uri", v).apply()
 }
