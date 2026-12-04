@@ -1,0 +1,12 @@
+.gradle/
+build/
+local.properties
+*.iml
+.idea/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# 安卓源码目录名恰为 data，覆盖仓库根部的 data/ 忽略规则
+!app/src/main/java/com/tg2qq/stickerpanel/data/
+!app/src/main/java/com/tg2qq/stickerpanel/data/**

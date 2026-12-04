@@ -383,3 +383,14 @@ Telethon 的 MTProto 是直连 Telegram 服务器的，与 Bot API（走 HTTPS�
 * **账号同步的真机验证**：需要你的 api_id/api_hash + 手机验证码（见上文）。
 * **纯净 Windows 机器上的最终验收**：本机已通过 `frozen=True` 自检，
   但"未安装 Python 的全新机器"这一条需要你在目标机上解压 zip 实测。
+
+---
+
+## 安卓端（可选）
+
+PC 与手机可通过 `StickerVault` 协议同步表情库，安卓端提供悬浮球秒发。
+
+- 源码：`android/`（Kotlin + Jetpack Compose）
+- 安装包：见 Releases 的 `android-v1.2`（arm64-v8a，debug 签名）
+- 发送模式：QQ 分享直发（默认）/ 剪贴板复制 / 存相册，可在设置页或面板顶部模式胶囊切换
+

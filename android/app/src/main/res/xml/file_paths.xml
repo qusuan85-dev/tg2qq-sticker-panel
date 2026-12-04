@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- 同步下来的表情成品：filesDir/StickerVault/{thumb,media} -->
+    <files-path name="vault" path="StickerVault/" />
+    <!-- webp 转换的临时 PNG 等 -->
+    <cache-path name="cache" path="." />
+    <!-- 存图模式（DCIM/StickerVault），供部分场景分享使用 -->
+    <external-path name="dcim" path="DCIM/StickerVault/" />
+    <external-files-path name="ext_files" path="." />
+</paths>
