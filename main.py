@@ -99,6 +99,7 @@ class Application:
         self._hotkey = None
         self._capture_hotkey = None          # V2：Alt+S 随手收图热键
         self._capture_ctl = None             # V2：剪贴板收图控制器
+        self._sync_dialog = None             # V3：同步到手机弹窗
 
         self._build_tray()
         self._install_hotkey()
@@ -121,6 +122,7 @@ class Application:
                 self.config,
                 on_toggle_panel=self.panel.toggle,
                 on_open_manager=self.open_manager,
+                on_sync_to_phone=self.open_sync_dialog,
             )
             if icon is not None:
                 self._tray.setIcon(icon)
@@ -299,6 +301,16 @@ class Application:
         self._manager.raise_()
         self._manager.activateWindow()
 
+    def open_sync_dialog(self) -> None:
+        """打开「同步到手机」弹窗（V3：局域网 StickerVault 同步）。"""
+        from src.ui.sync_dialog import SyncDialog
+
+        if self._sync_dialog is None:
+            self._sync_dialog = SyncDialog(self.config, self.store)
+        self._sync_dialog.show()
+        self._sync_dialog.raise_()
+        self._sync_dialog.activateWindow()
+
     def _on_config_saved(self, config) -> None:
         """设置保存后：同步面板、托盘，并重新注册热键。"""
         self.config = config
@@ -381,6 +393,11 @@ class Application:
         if self._capture_hotkey is not None:
             try:
                 self._capture_hotkey.stop()
+            except Exception:  # noqa: BLE001
+                pass
+        if self._sync_dialog is not None:
+            try:
+                self._sync_dialog.stop_service()
             except Exception:  # noqa: BLE001
                 pass
         if self._tray is not None:
@@ -557,9 +574,9 @@ def run_selftest() -> int:
 
     # 6.5) V2 模块导入（验证打包时新模块被收集；缺了会导致「导入」页/收图热键崩溃）
     try:
-        from src.core import onebot_importer, qq_importer
+        from src.core import onebot_importer, qq_importer, sync_server, vault
         from src.ui import (  # noqa: F401
-            capture_controller, category_tab, import_preview_dialog, qq_import_tab,
+            capture_controller, category_tab, import_preview_dialog, qq_import_tab, sync_dialog,
         )
 
         ok = (
@@ -569,10 +586,20 @@ def run_selftest() -> int:
             and callable(qq_importer.scan_candidates)
             and hasattr(qq_importer, "keeps_hash_name")
             and callable(onebot_importer.OneBotClient)
+            and callable(vault.VaultExporter)
+            and callable(sync_server.SyncServer)
         )
-        record("V2 模块（导入/收图/分类/预览/OneBot）", ok)
+        record("V2 模块（导入/收图/分类/预览/OneBot/同步）", ok)
     except Exception as exc:  # noqa: BLE001
-        record("V2 模块（导入/收图/分类/预览/OneBot）", False, f"{type(exc).__name__}: {exc}")
+        record("V2 模块（导入/收图/分类/预览/OneBot/同步）", False, f"{type(exc).__name__}: {exc}")
+
+    # 同步二维码依赖 qrcode（惰性导入，必须确认已打包，否则「同步到手机」无法出码）
+    try:
+        import qrcode  # noqa: F401
+
+        record("同步二维码库 qrcode", True, getattr(qrcode, "__version__", ""))
+    except Exception as exc:  # noqa: BLE001
+        record("同步二维码库 qrcode", False, f"{type(exc).__name__}: {exc}")
 
     # 7) 账号同步链路：Telethon + 代理支持（国内网络必须能走代理，否则登录必失败）
     try:

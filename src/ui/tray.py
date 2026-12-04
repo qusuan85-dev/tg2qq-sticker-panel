@@ -185,11 +185,13 @@ class TrayIcon(QSystemTrayIcon):
         *,
         on_toggle_panel: Callable[[], None],
         on_open_manager: Callable[[], None],
+        on_sync_to_phone: Callable[[], None] | None = None,
         parent: QObject | None = None,
     ) -> None:
         super().__init__(parent)
         self._on_toggle_panel = on_toggle_panel
         self._on_open_manager = on_open_manager
+        self._on_sync_to_phone = on_sync_to_phone
         self._shutdown = False
         self._hotkey_text = _hotkey_display(config.hotkey)
         self._menu = QMenu()
@@ -210,6 +212,8 @@ class TrayIcon(QSystemTrayIcon):
             f"呼出面板 ({self._hotkey_text})", self._on_toggle_panel, "grid")
         self._menu.addSeparator()
         self._action_manager = self._add_action("导入与设置…", self._on_open_manager, "settings")
+        if self._on_sync_to_phone is not None:
+            self._action_sync = self._add_action("同步到手机…", self._on_sync_to_phone, "phone")
         self._action_data_dir = self._add_action("打开数据目录", self._open_data_dir, "folder_open")
         self._action_autostart = QAction("开机自启", self)
         self._action_autostart.setCheckable(True)
