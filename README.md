@@ -97,7 +97,7 @@ StickerVault/
 - **二维码弹窗**（`src/ui/sync_dialog.py`）：托盘「同步到手机…」打开，后台导出 + 启动服务 + 生成含 `{url, token, version}` 的二维码，可复制连接信息/停止服务。
 - 依赖新增 `qrcode`（纯 Python）。
 
-安卓端 V1 工程见 `android/`（Kotlin + Jetpack Compose：StickerVault 读写、局域网扫码增量同步、悬浮球+瞬时获焦写剪贴板发图）。
+安卓端 V1 工程见 `android/`（Kotlin + Jetpack Compose：StickerVault 读写、局域网扫码增量同步、悬浮球+瞬时获焦写剪贴板发图）。已在 JDK17 + Android SDK(34) 下 **成功构建 debug APK**（`app/build/outputs/apk/debug/app-debug.apk`，约 17MB，`com.tg2qq.stickerpanel` v1.0 / minSdk26 / target34 / arm64-v8a）。
 
 **V3 自检**：`vault_test.py`(14) · `sync_server_test.py`(13) · `sync_ui_test.py`(6)。
 

@@ -593,6 +593,14 @@ def run_selftest() -> int:
     except Exception as exc:  # noqa: BLE001
         record("V2 模块（导入/收图/分类/预览/OneBot/同步）", False, f"{type(exc).__name__}: {exc}")
 
+    # 同步二维码依赖 qrcode（惰性导入，必须确认已打包，否则「同步到手机」无法出码）
+    try:
+        import qrcode  # noqa: F401
+
+        record("同步二维码库 qrcode", True, getattr(qrcode, "__version__", ""))
+    except Exception as exc:  # noqa: BLE001
+        record("同步二维码库 qrcode", False, f"{type(exc).__name__}: {exc}")
+
     # 7) 账号同步链路：Telethon + 代理支持（国内网络必须能走代理，否则登录必失败）
     try:
         import telethon
