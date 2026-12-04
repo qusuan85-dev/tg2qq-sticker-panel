@@ -11,9 +11,6 @@ httpx[socks]>=0.27,<0.29
 Pillow>=10.3,<13
 rlottie-python>=1.3,<1.4
 
-# —— PC ↔ 安卓 局域网同步（V3）：二维码生成 ——
-qrcode>=7.4,<9
-
 # —— 账号同步（登录自己的 Telegram 账号列出已安装贴纸包）——
 # telethon 走 MTProto；国内网络必须经代理，而 Telethon 使用代理依赖 python-socks。
 telethon>=1.36,<2

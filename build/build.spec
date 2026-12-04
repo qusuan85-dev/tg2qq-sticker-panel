@@ -77,9 +77,6 @@ hiddenimports: list[str] = [
     "src.core.account_sync",
     "src.core.qq_importer",
     "src.core.onebot_importer",
-    "src.core.vault",
-    "src.core.sync_server",
-    "src.ui.sync_dialog",
     "src.ui.floating_panel",
     "src.ui.sticker_tile",
     "src.ui.manager_dialog",
@@ -116,15 +113,6 @@ try:
     print("[build.spec] 已收集 python_socks（Telethon 代理支持）")
 except Exception:  # noqa: BLE001
     print("[build.spec] 未安装 python-socks：账号登录将不支持代理")
-
-# qrcode：同步到手机的二维码生成，惰性导入，显式收集（含 PIL 图像工厂子模块）
-try:
-    import qrcode  # noqa: F401
-
-    hiddenimports += collect_submodules("qrcode")
-    print("[build.spec] 已收集 qrcode（同步二维码）")
-except Exception:  # noqa: BLE001
-    print("[build.spec] 未安装 qrcode：同步弹窗将无法生成二维码（其余功能正常）")
 
 # --------------------------------------------------------------------------- #
 # 明确排除的模块（显著减小体积；这些包本机可能有，但我们完全没用到）
