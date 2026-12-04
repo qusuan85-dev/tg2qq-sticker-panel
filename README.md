@@ -82,6 +82,27 @@
 
 ---
 
+## 📱 V3 PC ↔ 安卓 同步（StickerVault 通用数据协议）
+
+统一 PC/安卓双端数据格式，便于「手机扫码增量同步表情库」：
+
+```
+StickerVault/
+├── manifest.json                 # 全局索引（groups / packs / items，每张图带 md5）
+└── packs/<pack_id>/{thumb,media}/<md5>.<ext>
+```
+
+- **PC 端导出**（`src/core/vault.py`）：`data/vault/` 镜像导出；每个套图 = 一个分组；对缺失的 `item.md5` 按成品文件**实算并回填 `meta.json`**；能用**硬链接**就不复制（实测 109 张 0.61s、零额外空间）；自动剪枝孤儿文件。
+- **局域网只读同步服务**（`src/core/sync_server.py`）：随机端口 + 一次性 `X-Sync-Token`；`GET /api/sync/manifest`、`GET /api/sync/file/{pack}/{kind}/{file}`；严格路径穿越防护；流式下发。
+- **二维码弹窗**（`src/ui/sync_dialog.py`）：托盘「同步到手机…」打开，后台导出 + 启动服务 + 生成含 `{url, token, version}` 的二维码，可复制连接信息/停止服务。
+- 依赖新增 `qrcode`（纯 Python）。
+
+安卓端 V1 工程见 `android/`（Kotlin + Jetpack Compose：StickerVault 读写、局域网扫码增量同步、悬浮球+瞬时获焦写剪贴板发图）。
+
+**V3 自检**：`vault_test.py`(14) · `sync_server_test.py`(13) · `sync_ui_test.py`(6)。
+
+---
+
 ## ⚠️ 功能验证状态（请先看这里）
 
 | 功能 | 状态 | 说明 |
