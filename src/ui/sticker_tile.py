@@ -59,8 +59,8 @@ __all__ = [
     "stop_all_movies",
 ]
 
-#: 格子边长（规格书建议 72×72）
-TILE_SIZE = 72
+#: 格子边长（规格书建议 80×80）
+TILE_SIZE = 80
 
 #: 悬停多久后才开始播放动图（规格书要求 80ms）
 HOVER_DELAY_MS = 80
@@ -77,7 +77,7 @@ _RADIUS = 12
 _BG_HOVER = QColor(255, 255, 255, 20)       # 8% 白：暗底上"微微亮起"
 _BG_PRESSED = QColor(255, 255, 255, 34)
 _BORDER_IDLE = QColor(255, 255, 255, 0)       # 常态不描边：让贴纸本身"浮"在卡片上
-_BORDER_HOVER = QColor(46, 196, 182)         # #2EC4B6 accent
+_BORDER_HOVER = QColor(172, 161, 255)         # #ACA1FF accent
 _BORDER_PRESSED = QColor(20, 128, 168)       # #1480A8 accent-dark
 _TEXT_DIM = QColor(115, 123, 134)            # #737B86
 
@@ -115,7 +115,7 @@ def stop_all_movies() -> int:
 
 
 class StickerTile(QWidget):
-    """一个 72×72 的贴纸格子。
+    """一个 80×80 的贴纸格子。
 
     :param pack: 所属套图（用于 tooltip 与信号回传）。
     :param item: 贴纸元数据（决定是否可动、以及文件路径）。
@@ -377,6 +377,7 @@ class StickerTile(QWidget):
         progress = 1.0 if pressed else self._hover_t
 
         # 背景：常态完全透明，悬停时按进度淡淡亮起
+        painter.fillPath(path, QColor(192, 205, 255, 14))
         if pressed:
             painter.fillPath(path, _BG_PRESSED)
         elif progress > 0.001:

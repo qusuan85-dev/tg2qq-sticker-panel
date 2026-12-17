@@ -12,6 +12,12 @@
   <img alt="license" src="https://img.shields.io/badge/license-MIT-green">
 </p>
 
+## Windows v3.1 · Aurora
+
+[下载 Windows 便携版](https://github.com/qusuan85-dev/tg2qq-sticker-panel/releases/tag/v3.1)
+
+按 **Alt + E** 呼出新版面板。顶部可搜索全部表情、切换直接发送和仅粘贴。底部头像栏支持滚轮和左右箭头，悬停可查看套图名称。升级时请先退出旧版，保留自己的 `data` 目录。
+
 ---
 
 ## ✨ 亮点

@@ -78,11 +78,9 @@ from .theme import C, FS, R, SP, icon
 __all__ = ["FloatingPanel", "PANEL_HEIGHT", "PANEL_WIDTH", "PANEL_STYLE"]
 
 #: 面板尺寸。
-#: 宽度按「5 列格子 + 间距 + 内边距 + 滚动条」反推：456 - 2*14(外阴影留白)
-#: - 2*10(卡片内边距) - 8(滚动条) = 400，5*72 + 4*6 = 384，余 16px 呼吸空间。
-#: 高度 520 在 1080p 上约占屏高 48%，桌面上不显笨重，同时能露出 4 行半贴纸。
-PANEL_WIDTH = 456
-PANEL_HEIGHT = 520
+# 五列贴纸和底部套图导航栏。
+PANEL_WIDTH = 492
+PANEL_HEIGHT = 630
 
 #: 网格列数（规格书：5 列）
 GRID_COLUMNS = 5
@@ -352,7 +350,7 @@ class FloatingPanel(QWidget):
         card_layout.addWidget(self._build_grid_area(), 1)
         card_layout.addWidget(self._build_separator())
         card_layout.addWidget(self._build_pack_bar())
-        card_layout.addWidget(self._build_status_row())
+        self._style_panel()
 
         # 弹出动画：直接动窗口的 pos/opacity，比嵌套 QGraphicsOpacityEffect 便宜得多
         # （后者会让整个卡片走离屏渲染，贴纸动图一多就掉帧）
@@ -397,7 +395,7 @@ class FloatingPanel(QWidget):
         self._mode_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         self._mode_button.setIconSize(QSize(14, 14))
         self._mode_button.clicked.connect(self._toggle_click_mode)
-        self._mode_button.setToolTip("切换单击行为（发送 / 仅上屏）")
+        self._mode_button.setToolTip("切换单击行为（发送 / 仅粘贴）")
         row.addWidget(self._mode_button)
 
         self._settings_button = self._make_icon_button(
@@ -501,30 +499,89 @@ class FloatingPanel(QWidget):
             return
         super().wheelEvent(event)
 
-    def _build_status_row(self) -> QWidget:
-        """状态行：一个小圆点（状态色）+ 一行说明文字。
+    def _style_panel(self):
+        lay = self._card.layout()
+        self._search.setPlaceholderText('搜索全部表情')
+        for btn in (self._search, self._mode_button, self._settings_button):
+            btn.setFixedHeight(38)
+        self._settings_button.setFixedWidth(38)
+        self._mode_button.setFixedWidth(106)
+        self._pack_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self._pack_layout.setContentsMargins(1, 0, 1, 0)
+        self._pack_layout.setSpacing(6)
+        self._pack_scroll.setFixedHeight(46)
+        host = self._pack_scroll.parentWidget()
+        host.setFixedHeight(48)
+        row = host.layout()
+        row.setSpacing(5)
+        bar = self._pack_scroll.horizontalScrollBar()
+        bar.setSingleStep(16)
 
-        圆点是"廉价的语义编码"：绿色=成功、黄色=处理中、红色=失败，
-        扫一眼就知道刚才那次点击有没有发出去，不必读完整句话。
-        """
-        holder = QWidget(self._card)
-        holder.setFixedHeight(16)
-        row = QHBoxLayout(holder)
-        row.setContentsMargins(2, 0, 2, 0)
-        row.setSpacing(SP.SM)
+        def arrow(symbol, direction):
+            button = QToolButton(host)
+            button.setText(symbol)
+            button.setObjectName('RailArrow')
+            button.setFixedSize(21, 40)
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
+            button.setAutoRepeat(True)
+            button.clicked.connect(lambda checked=False: bar.setValue(bar.value() + direction * 192))
+            return button
+        prev = arrow('‹', -1)
+        nxt = arrow('›', 1)
+        row.insertWidget(0, prev)
+        row.addWidget(nxt)
 
-        # 6px 圆点：用 QFrame 画圆而不是 "●" 字形，避免不同字体下变成椭圆或带基线偏移
-        self._status_dot = QFrame(holder)
-        self._status_dot.setFixedSize(6, 6)
-        self._status_dot.setStyleSheet(
-            f"background:{C.TEXT_3}; border:none; border-radius:3px;"
-        )
-        row.addWidget(self._status_dot, 0, Qt.AlignmentFlag.AlignVCenter)
+        def sync(*args):
+            prev.setEnabled(bar.value() > 0)
+            nxt.setEnabled(bar.value() < bar.maximum())
+        bar.valueChanged.connect(sync)
+        bar.rangeChanged.connect(sync)
+        sync()
+        title = QHBoxLayout()
+        self._heading = QLabel()
+        self._heading.setMinimumWidth(0)
+        self._heading.setObjectName('SectionName')
+        self._count = QLabel()
+        self._count.setObjectName('Count')
+        title.addWidget(self._heading, 1)
+        title.addWidget(self._count)
+        lay.insertLayout(1, title)
+        lay.setSpacing(12)
+        lay.setContentsMargins(15, 15, 15, 10)
+        self._grid.setContentsMargins(0, 0, 0, 0)
+        self._grid.setHorizontalSpacing(6)
+        self._grid.setVerticalSpacing(6)
+        self._flash = QTimer(self)
+        self._flash.setSingleShot(True)
+        self._flash.timeout.connect(lambda: self._update_heading())
+        self.setStyleSheet(PANEL_STYLE + """
+ #Card {background:qlineargradient(x1:0,y1:0,x2:0.4,y2:1,stop:0 #222339,stop:0.28 #161827,stop:1 #11131F);border:1px solid #41435D;border-radius:21px}
+ QLabel#SectionName {font-size:16px;font-weight:600;color:#F5F4FF}
+ QLabel#Count {font-size:13px;color:#B3BAD5}
+ QLineEdit#SearchBox {border-radius:12px;background:#10121F;border:1px solid #38394F}
+ QLineEdit#SearchBox:focus {border-color:#ACA1FF}
+ QToolButton#TopButton {border-radius:12px}
+ QToolButton#TopButton[mode="on"] {padding:0 4px;border-radius:12px}
+ QFrame#PackTab {background:transparent;border:1px solid transparent;border-radius:13px}
+ QFrame#PackTab:hover {background:#30334B;border:1px solid #545876}
+ QFrame#PackTab[active="true"] {background:#403964;border:2px solid #B8AEFF;border-radius:13px}
+ QToolButton#RailArrow {padding:0;border:none;background:transparent;font:24px "Segoe UI";color:#CAD0EA}
+ QToolButton#RailArrow:hover {color:white;background:#2B2F47;border-radius:9px}
+ QToolButton#RailArrow:disabled {color:#454A61}
+ QScrollBar:vertical {width:6px;margin:0;background:transparent}
+ QScrollBar::handle:vertical {background:#454A68;border-radius:3px;min-height:32px}
+ QScrollBar::handle:vertical:hover {background:#A69AFF}
+ """)
 
-        self._status = QLabel("左键发送 · 右键仅上屏 · Esc 关闭", holder)
-        self._status.setObjectName("StatusLabel")
-        row.addWidget(self._status, 1)
-        return holder
+    def _update_heading(self):
+        if not hasattr(self, '_heading'):
+            return
+        name = getattr(self, '_current_pack_name', None)
+        title = '搜索结果' if self._search.text().strip() else next((p.title or p.name for p in getattr(self, '_packs', []) if p.name == name), '最近使用')
+        self._heading.setToolTip(title)
+        self._heading.setTextFormat(Qt.TextFormat.PlainText)
+        self._heading.setText(self._heading.fontMetrics().elidedText(title, Qt.TextElideMode.ElideRight, 312))
+        self._count.setText(str(sum((isinstance(t, StickerTile) for t in self._tiles))) + ' 张')
 
     # ------------------------------------------------------------------ #
     # 数据刷新
@@ -578,14 +635,26 @@ class FloatingPanel(QWidget):
                     return pixmap
         return None
 
-    def _make_pack_button(
-        self, name: str, label: str, thumb: Optional[QPixmap]
-    ) -> _PackTab:
-        """创建一个套图胶囊（可选 18px 圆角头像 + 名称）。"""
-        tab = _PackTab(name, label, thumb, self._pack_host)
-        tab.clicked.connect(self._select_pack)
-        tab.menu_requested.connect(self._show_pack_menu)
-        return tab
+    def _make_pack_button(self, name, label, thumb):
+        t = _PackTab(name, label, thumb, self._pack_host)
+        t.clicked.connect(self._select_pack)
+        t.menu_requested.connect(self._show_pack_menu)
+        t.setFixedSize(42, 42)
+        t.setToolTip(label)
+        layout = t.layout()
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        for child in t.findChildren(QLabel):
+            if child is t._text:
+                if thumb is not None and (not thumb.isNull()):
+                    child.hide()
+                else:
+                    child.setText('◷' if name == RECENT_TAB_NAME else label[:1])
+                    child.setStyleSheet('font: 23px "Segoe UI Symbol"; color:#d5d7fa')
+            else:
+                child.setFixedSize(32, 32)
+                child.setPixmap(_rounded_thumb(thumb, 32))
+        return t
 
     def _update_pack_button_states(self) -> None:
         """高亮当前选中的套图胶囊（动态属性 + QSS）。"""
@@ -629,15 +698,16 @@ class FloatingPanel(QWidget):
         self._scroll_pack_into_view(name)
         self._render_current()
 
-    def _scroll_pack_into_view(self, name: str) -> None:
-        """把选中的套图胶囊滚进可视区：套图一多，点了右侧的标签却"看不见自己"很迷惑。"""
-        target = self._pack_buttons.get(name)
-        if target is None:
+    def _scroll_pack_into_view(self, name):
+        tab = self._pack_buttons.get(name) if name != RECENT_TAB_NAME else self._recent_tab
+        if tab is None:
             return
-        try:
-            self._pack_scroll.ensureWidgetVisible(target, 24, 0)
-        except Exception:  # noqa: BLE001 - 滚动失败不该影响切图
-            pass
+        bar = self._pack_scroll.horizontalScrollBar()
+        x = tab.x()
+        if x < bar.value():
+            bar.setValue(max(0, x - 1))
+        elif x + 42 > bar.value() + self._pack_scroll.viewport().width():
+            bar.setValue(max(0, x - 337))
 
     # -- 网格 ---------------------------------------------------------- #
 
@@ -657,6 +727,11 @@ class FloatingPanel(QWidget):
                 widget.deleteLater()
 
     def _render_current(self) -> None:
+        self._populate_grid()
+        self._scroll.verticalScrollBar().setValue(0)
+        self._update_heading()
+
+    def _populate_grid(self) -> None:
         """渲染当前套图（或搜索结果）到网格。"""
         query = self._search.text().strip() if hasattr(self, "_search") else ""
         if query:
@@ -691,38 +766,30 @@ class FloatingPanel(QWidget):
             self._grid.addWidget(tile, row, column)
             self._tiles.append(tile)
 
-    def _show_empty(self, hint: str) -> None:
-        """空状态：图标 + 说明（+ 首次使用时的引导按钮），占满整行。
-
-        原实现只放一行灰字，新用户打开面板看到大片黑色会以为程序坏了；
-        这里给一个明确的"下一步"动作，把空状态变成引导。
-        """
-        holder = QWidget(self._grid_host)
-        box = QVBoxLayout(holder)
-        box.setContentsMargins(0, 32, 0, 32)
-        box.setSpacing(SP.LG)
-        box.setAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop)
-
-        glyph = QLabel(holder)
-        glyph.setPixmap(icon("image", C.TEXT_3, 30).pixmap(30, 30))
-        glyph.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        box.addWidget(glyph, 0, Qt.AlignmentFlag.AlignHCenter)
-
-        label = QLabel(hint, holder)
-        label.setObjectName("HintLabel")
-        label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        label.setWordWrap(True)
-        box.addWidget(label)
-
+    def _show_empty(self, *args, **kwargs):
+        box = QWidget(self._grid_host)
+        box.setFixedSize(420, 340)
+        layout = QVBoxLayout(box)
+        layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        layout.setSpacing(12)
+        search = bool(self._search.text().strip())
+        recent = self._current_pack_name == RECENT_TAB_NAME
+        glyph = QLabel()
+        glyph.setPixmap(icon('search' if search else 'image', C.ACCENT, 32).pixmap(32, 32))
+        title = QLabel('没有找到表情' if search else '最近使用的表情会显示在这里' if recent else '套图里还没有表情')
+        title.setObjectName('SectionName')
+        hint = QLabel('试试其他关键词或 emoji' if search else '从下方选择套图，点击表情即可使用' if self._packs else '打开设置，导入第一套表情')
+        hint.setObjectName('HintLabel')
+        for widget in (glyph, title, hint):
+            widget.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            layout.addWidget(widget)
         if not self._packs:
-            cta = QPushButton("去导入贴纸", holder)
-            cta.setObjectName("primary")
-            cta.setCursor(Qt.CursorShape.PointingHandCursor)
-            cta.setFixedHeight(30)
-            cta.clicked.connect(self.open_manager_requested.emit)
-            box.addWidget(cta, 0, Qt.AlignmentFlag.AlignHCenter)
-
-        self._grid.addWidget(holder, 0, 0, 1, GRID_COLUMNS)
+            from PySide6.QtWidgets import QPushButton
+            button = QPushButton('导入表情')
+            button.setObjectName('primary')
+            button.clicked.connect(lambda: self.open_manager_requested.emit())
+            layout.addWidget(button)
+        self._grid.addWidget(box, 0, 0, 1, 5)
         self._tiles.clear()
 
     # ------------------------------------------------------------------ #
@@ -785,14 +852,14 @@ class FloatingPanel(QWidget):
         return self._config.left_click_action
 
     def _toggle_click_mode(self) -> None:
-        """切换"直接发送"/"仅上屏"两种单击模式并持久化。"""
+        """切换"直接发送"/"仅粘贴"两种单击模式并持久化。"""
         self._config.left_click_action = (
             "paste_only" if self._config.left_click_action == "send" else "send"
         )
         self._update_mode_button()
         self._persist_config()
         self.config_changed.emit(self._config)
-        label = "单击=直接发送" if self._config.left_click_action == "send" else "单击=仅上屏"
+        label = "单击=直接发送" if self._config.left_click_action == "send" else "单击=仅粘贴"
         self._set_status(f"已切换：{label}", "ok")
 
     def _update_mode_button(self) -> None:
@@ -802,14 +869,14 @@ class FloatingPanel(QWidget):
         「发送」「上屏」两个动词 + 变化图标（纸飞机 / 剪贴板），比原来的纯文字更易扫读。
         """
         sending = self._config.left_click_action == "send"
-        self._mode_button.setText("发送" if sending else "上屏")
+        self._mode_button.setText("直接发送" if sending else "仅粘贴")
         self._mode_button.setIcon(
             icon("send" if sending else "paste", C.ACCENT_INK if sending else C.TEXT_2, 14)
         )
         self._mode_button.setToolTip(
-            "当前单击为「直接发送 Enter」，点击切换为「仅上屏」"
+            "当前单击为「直接发送 Enter」，点击切换为「仅粘贴」"
             if sending
-            else "当前单击为「仅上屏」，点击切换为「直接发送」"
+            else "当前单击为「仅粘贴」，点击切换为「直接发送」"
         )
         theme.set_prop(self._mode_button, "mode", "on" if sending else "off")
 
@@ -825,7 +892,7 @@ class FloatingPanel(QWidget):
         self._dispatch_send(pack, item, self._config.left_click_action)
 
     def _on_tile_right(self, pack: StickerPack, item: StickerItem) -> None:
-        """右键：执行备选动作（默认仅上屏）。"""
+        """右键：执行备选动作（默认仅粘贴）。"""
         self._dispatch_send(pack, item, self._config.right_click_action)
 
     def _dispatch_send(self, pack: StickerPack, item: StickerItem, action: str) -> None:
@@ -880,20 +947,13 @@ class FloatingPanel(QWidget):
         self._set_status(message, "error")
         self.send_failed.emit(message)
 
-    def _set_status(self, text: str, level: Optional[str]) -> None:
-        """更新状态行（level ∈ {None, 'ok', 'warn', 'error'}）。"""
-        self._status.setText(text)
-        theme.set_prop(self._status, "level", level or "")
-        dot_color = {
-            "ok": C.OK,
-            "warn": C.WARN,
-            "error": C.DANGER,
-        }.get(level or "", C.TEXT_3)
-        dot = getattr(self, "_status_dot", None)
-        if dot is not None:
-            dot.setStyleSheet(
-                f"background:{dot_color}; border:none; border-radius:3px;"
-            )
+    def _set_status(self, text, level=''):
+        if not hasattr(self, '_flash'):
+            return
+        self._heading.setTextFormat(Qt.TextFormat.PlainText)
+        self._heading.setText(self._heading.fontMetrics().elidedText(text, Qt.TextElideMode.ElideRight, 340))
+        self._heading.setToolTip(text)
+        self._flash.start(3200 if level == 'error' else 1400)
 
     # ------------------------------------------------------------------ #
     # 显示 / 隐藏
@@ -934,7 +994,7 @@ class FloatingPanel(QWidget):
             self._play_show_animation(geometry.topLeft())
 
         if self._packs:
-            self._set_status("左键发送 · 右键仅上屏 · Esc 关闭", None)
+            self._set_status("左键发送 · 右键仅粘贴 · Esc 关闭", None)
         else:
             self._set_status("本地还没有贴纸，点 ⚙ 导入", "warn")
 

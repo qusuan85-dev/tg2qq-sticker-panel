@@ -50,24 +50,24 @@ __all__ = [
 class C:
     """颜色令牌（暗色）。命名遵循「用途」而不是「色相」，换主题时不必改调用点。"""
 
-    BG: Final = "#0E0F12"          # 窗口画布（最深）
-    SURFACE: Final = "#16181C"     # 卡片 / 面板主体
-    SURFACE_2: Final = "#1D2025"   # 输入框 / 次级容器
-    SURFACE_3: Final = "#252932"   # 悬停
-    SURFACE_4: Final = "#2E333D"   # 按下 / 选中底
+    BG: Final = "#101220"          # 窗口画布（最深）
+    SURFACE: Final = "#171B2B"     # 卡片 / 面板主体
+    SURFACE_2: Final = "#202539"   # 输入框 / 次级容器
+    SURFACE_3: Final = "#2A3048"   # 悬停
+    SURFACE_4: Final = "#353D59"   # 按下 / 选中底
 
-    BORDER: Final = "#262A31"      # 细分割线
-    BORDER_2: Final = "#333842"    # 控件描边
-    BORDER_3: Final = "#454C58"    # 悬停描边
+    BORDER: Final = "#2D3248"      # 细分割线
+    BORDER_2: Final = "#3B425D"    # 控件描边
+    BORDER_3: Final = "#596583"    # 悬停描边
 
-    TEXT: Final = "#E9EBEF"        # 主文本
-    TEXT_2: Final = "#A3AAB5"      # 次级文本
-    TEXT_3: Final = "#737B86"      # 占位 / 禁用
+    TEXT: Final = "#F3F5FF"        # 主文本
+    TEXT_2: Final = "#C1C9DF"      # 次级文本
+    TEXT_3: Final = "#98A4C1"      # 占位 / 禁用
 
-    ACCENT: Final = "#2EC4B6"      # 品牌青（沿用 V1，不改变识别度）
-    ACCENT_HOVER: Final = "#3FD8C9"
-    ACCENT_DARK: Final = "#1F9E93"
-    ACCENT_INK: Final = "#04211E"  # 青底上的深色文字
+    ACCENT: Final = "#B3AAFF"      # 品牌青（沿用 V1，不改变识别度）
+    ACCENT_HOVER: Final = "#CEC6FF"
+    ACCENT_DARK: Final = "#857BE0"
+    ACCENT_INK: Final = "#171533"  # 青底上的深色文字
 
     OK: Final = "#3DD68C"
     WARN: Final = "#F2B544"
@@ -78,9 +78,9 @@ class C:
 class FS:
     """字号阶梯（px）。中文在 12px 以下可读性骤降，所以最小只到 11px 且仅用于角标。"""
 
-    CAPTION: Final = 11
-    SMALL: Final = 12
-    BODY: Final = 13
+    CAPTION: Final = 12
+    SMALL: Final = 13
+    BODY: Final = 14
     TITLE: Final = 15
     HERO: Final = 19
 
@@ -409,10 +409,10 @@ QPushButton:hover {{ background: {C.SURFACE_3}; border-color: {C.BORDER_3}; }}
 QPushButton:pressed {{ background: {C.SURFACE_4}; }}
 QPushButton:focus {{ border-color: {C.ACCENT_DARK}; }}
 QPushButton:disabled {{
-    background: #17191D; color: {C.TEXT_3}; border-color: #24272D;
+    background: #191C2B; color: {C.TEXT_3}; border-color: #30354C;
 }}
 QPushButton:checked {{
-    background: rgba(46, 196, 182, 0.16);
+    background: rgba(172, 161, 255, 0.16);
     border-color: {C.ACCENT_DARK};
     color: {C.ACCENT};
 }}
@@ -426,7 +426,7 @@ QPushButton#primary {{
 QPushButton#primary:hover {{ background: {C.ACCENT_HOVER}; border-color: {C.ACCENT_HOVER}; }}
 QPushButton#primary:pressed {{ background: {C.ACCENT_DARK}; border-color: {C.ACCENT_DARK}; }}
 QPushButton#primary:disabled {{
-    background: #1B2C2B; border-color: #223B38; color: #52756F;
+    background: #282944; border-color: #393C60; color: #52756F;
 }}
 
 QPushButton#danger {{
@@ -489,7 +489,7 @@ QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus {{
 }}
 QLineEdit:disabled, QPlainTextEdit:disabled, QComboBox:disabled,
 QSpinBox:disabled, QDoubleSpinBox:disabled {{
-    color: {C.TEXT_3}; background: #17191D; border-color: #24272D;
+    color: {C.TEXT_3}; background: #191C2B; border-color: #30354C;
 }}
 QLineEdit[echoMode="2"] {{ lineedit-password-character: 9679; }}
 
@@ -549,7 +549,7 @@ QRadioButton::indicator:checked {{
     outline: 1px solid {C.ACCENT};
 }}
 QCheckBox:disabled, QRadioButton:disabled {{ color: {C.TEXT_3}; }}
-QCheckBox::indicator:disabled {{ border-color: #2A2E35; background: #17191D; }}
+QCheckBox::indicator:disabled {{ border-color: #2A2E35; background: #191C2B; }}
 
 /* ---------- 容器 ---------- */
 QGroupBox {{
@@ -615,7 +615,7 @@ QTableWidget, QTableView {{
     border: 1px solid {C.BORDER};
     border-radius: {R.LG}px;
     gridline-color: {C.BORDER};
-    selection-background-color: rgba(46, 196, 182, 0.18);
+    selection-background-color: rgba(172, 161, 255, 0.18);
     selection-color: {C.TEXT};
     outline: none;
 }}
@@ -646,7 +646,7 @@ QListWidget, QListView, QTreeWidget {{
 QListWidget::item, QListView::item {{ border-radius: {R.MD}px; padding: 6px 8px; }}
 QListWidget::item:hover, QListView::item:hover {{ background: rgba(255, 255, 255, 0.05); }}
 QListWidget::item:selected, QListView::item:selected {{
-    background: rgba(46, 196, 182, 0.16);
+    background: rgba(172, 161, 255, 0.16);
     color: {C.TEXT};
 }}
 
@@ -681,7 +681,7 @@ QMenu::item {{
     border-radius: {R.SM}px;
     font-size: {FS.SMALL}px;
 }}
-QMenu::item:selected {{ background: rgba(46, 196, 182, 0.18); color: {C.TEXT}; }}
+QMenu::item:selected {{ background: rgba(172, 161, 255, 0.18); color: {C.TEXT}; }}
 QMenu::item:disabled {{ color: {C.TEXT_3}; }}
 QMenu::separator {{ height: 1px; background: {C.BORDER_2}; margin: 5px 8px; }}
 QMenu::icon {{ padding-left: 6px; }}
@@ -689,13 +689,25 @@ QMenu::icon {{ padding-left: 6px; }}
 /* ---------- 分割器 / 滚动内容 ---------- */
 QSplitter::handle {{ background: transparent; }}
 QSplitter::handle:horizontal {{ width: 8px; }}
-QSplitter::handle:hover {{ background: rgba(46, 196, 182, 0.20); border-radius: 4px; }}
+QSplitter::handle:hover {{ background: rgba(172, 161, 255, 0.20); border-radius: 4px; }}
 
 /* ---------- 弹窗 ---------- */
 QMessageBox {{ background: {C.SURFACE}; }}
 QMessageBox QLabel {{ color: {C.TEXT}; font-size: {FS.BODY}px; }}
 QInputDialog {{ background: {C.SURFACE}; }}
 QDialogButtonBox QPushButton {{ min-width: 72px; }}
+
+QPushButton#primary:enabled {{background:qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 #BCAEFF,stop:1 #9FC4FF);color:#14152C;border:1px solid #BDB7FF;border-radius:8px}}
+QPushButton#primary:hover:enabled {{background:#D1CAFF}}
+QPushButton#primary:pressed:enabled {{background:#9B96EC}}
+QLineEdit,QTextEdit,QPlainTextEdit,QComboBox,QSpinBox,QDoubleSpinBox {{selection-background-color:#6056AC;border-radius:7px}}
+QLineEdit:focus,QTextEdit:focus,QPlainTextEdit:focus {{background:#141727;border-color:#A99BFF}}
+QTableView {{alternate-background-color:#1B2033;selection-background-color:#393760;selection-color:#F1F0FF}}
+QHeaderView::section {{background:#252B41;color:#D3D9EF}}
+QMenu::item:selected {{background:#39365C;color:white}}
+QPlainTextEdit#logPane,QPlainTextEdit#monoPane,QTextEdit#logPane,QTextEdit#monoPane {{background:#131625;border:1px solid #353D59;color:#D4DBF2}}
+QProgressBar#convertBar {{background:#32384F}}
+QToolTip {{background:#292F49;color:#F3F3FF;border:1px solid #555E81}}
 """
 
 
@@ -770,7 +782,7 @@ QFrame#PackTab:hover {{
     border-color: {C.BORDER_2};
 }}
 QFrame#PackTab[active="true"] {{
-    background: rgba(46, 196, 182, 0.15);
+    background: rgba(172, 161, 255, 0.15);
     border-color: {C.ACCENT_DARK};
 }}
 QLabel#PackTabText {{
@@ -813,6 +825,22 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {{
     width: 0; border: none; background: none;
 }}
 QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal {{ background: transparent; }}
+
+#Card {{background:qlineargradient(x1:0,y1:0,x2:0.75,y2:1,stop:0 #23283F,stop:0.32 #161A29,stop:1 #141724);border:1px solid #454C69;border-radius:18px}}
+QLineEdit#SearchBox {{background:#101321;border:1px solid #393F59;border-radius:10px;font-size:14px;padding:0 18px 0 8px}}
+QLineEdit#SearchBox:hover {{background:#181C2D;border-color:#656F93}}
+QLineEdit#SearchBox:focus {{background:#101321;border-color:#ACA3FF}}
+QToolButton#TopButton {{border-radius:10px;background:#30364E;border:1px solid #444A64}}
+QToolButton#TopButton:hover {{background:#414967}}
+QToolButton#TopButton[mode="on"] {{background:qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 #C9B8FF,stop:1 #97BDFF);color:#151531;border:none}}
+QToolButton#TopButton[mode="on"]:hover {{background:#D5CDFF}}
+QToolButton#TopButton[mode="off"] {{background:#252942;color:#DDD9FF;border:1px solid #8984CA}}
+QFrame#PackTab {{background:#22273A;border:1px solid #34394F;border-radius:10px}}
+QFrame#PackTab:hover {{background:#343B57;border-color:#626C90}}
+QFrame#PackTab[active="true"] {{background:#38345E;border:1px solid #9B92FA}}
+QFrame#PackTab[active="true"] QLabel#PackTabText {{color:#ECE8FF}}
+QScrollBar::handle:horizontal,QScrollBar::handle:vertical {{background:#505979;border-radius:3px}}
+QScrollBar::handle:horizontal:hover,QScrollBar::handle:vertical:hover {{background:#A69AFF}}
 """
 
 
@@ -848,12 +876,12 @@ QPushButton#NavItem {{
 }}
 QPushButton#NavItem:hover {{ background: {C.SURFACE_3}; color: {C.TEXT}; }}
 QPushButton#NavItem[active="true"] {{
-    background: rgba(46, 196, 182, 0.14);
+    background: rgba(172, 161, 255, 0.14);
     color: {C.ACCENT};
     font-weight: 600;
 }}
 QPushButton#NavItem[active="true"]:hover {{
-    background: rgba(46, 196, 182, 0.20);
+    background: rgba(172, 161, 255, 0.20);
 }}
 QLabel#NavSection {{
     font-size: 10px; font-weight: 600; color: {C.TEXT_3};
@@ -871,8 +899,8 @@ QLabel#noteInfo, QLabel#noteWarn, QLabel#noteDanger {{
     font-size: {FS.SMALL}px;
 }}
 QLabel#noteInfo {{
-    background: rgba(46, 196, 182, 0.08);
-    border: 1px solid rgba(46, 196, 182, 0.24);
+    background: rgba(172, 161, 255, 0.08);
+    border: 1px solid rgba(172, 161, 255, 0.24);
     color: #A8E6E0;
 }}
 QLabel#noteWarn {{
@@ -928,6 +956,15 @@ QFrame#StepCard {{
     border: 1px solid {C.BORDER};
     border-radius: {R.LG}px;
 }}
+
+#AppBar {{background:qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 #282948,stop:1 #171B2C);border-bottom:1px solid #353951}}
+#NavRail {{background:#151827;border-right:1px solid #30364A}}
+QPushButton#NavItem {{border-radius:9px;color:#C1C8DE}}
+QPushButton#NavItem:hover {{background:#262D44;color:white}}
+QPushButton#NavItem[active="true"] {{background:qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 #423C74,stop:1 #292C49);color:#F2EFFF}}
+QPushButton#NavItem[active="true"]:hover {{background:#474377}}
+QLabel#noteInfo {{background:#232644;border:1px solid #40446D;color:#CFD4FF}}
+QTabWidget#SubTabs QTabBar::tab:selected {{color:#C5BCFF;border-bottom:2px solid #B1A4FF}}
 """
 
 
@@ -983,6 +1020,6 @@ def _dark_palette() -> QPalette:
         QPalette.ColorRole.ButtonText,
     ):
         palette.setColor(QPalette.ColorGroup.Disabled, role, QColor(C.TEXT_3))
-    palette.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.Base, QColor("#17191D"))
-    palette.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.Button, QColor("#17191D"))
+    palette.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.Base, QColor("#191C2B"))
+    palette.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.Button, QColor("#191C2B"))
     return palette
