@@ -346,24 +346,20 @@ def send_sticker_file(
     send_shortcut: str = "Enter",
     paste_to_send_delay_ms: int = PASTE_TO_SEND_DELAY_MS,
     target_hwnd: Optional[int] = None,
+    target_pid: Optional[int] = None,
     restore_clipboard_text: bool = False,
     focus_restore_delay_ms: int = FOCUS_RESTORE_DELAY_MS,
 ) -> SendOutcome:
     """把本地贴纸文件"粘贴并（可选）发送"到当前聊天窗口。
 
-    严格按规格书 §5.3.3 的时序执行::
+    写入剪贴板前确认目标进程、窗口权限和前台焦点。
+    发送组合键前重新检查窗口。只能确认系统收到了按键，不能确认聊天消息送达。
 
-        1. 写入 CF_HDROP 文件路径到剪贴板
-        2. （若面板曾抢焦点）SetForegroundWindow(target_hwnd) 并等待 60ms
-        3. Ctrl 按下 → V 按下 → V 抬起 → Ctrl 抬起（粘贴前清理残留修饰键）
-        4. action == "paste_only"：到此结束
-        5. action == "send"：等待 paste_to_send_delay_ms，再发 Enter / Ctrl+Enter
-        6. 若开启剪贴板文字还原：粘贴 600ms 后异步还原
-
+    :param target_pid: 面板打开时记录的目标进程，用来识别失效后被重用的窗口句柄。
     :param target_hwnd: 呼出面板时缓存的聊天窗口句柄；``None`` 时改用当前前台窗口。
     :param restore_clipboard_text: 是否在发送后还原用户原本复制的文字。
     :raises FileNotFoundError: 贴纸文件不存在。
-    :raises SendInputBlockedError: 目标程序权限更高，按键被系统拦截。
+    :raises RuntimeError: 目标无效、权限不符或窗口切换。
     :raises ValueError: ``action`` 或 ``send_shortcut`` 取值非法。
     """
     if action not in ("send", "paste_only"):
@@ -374,57 +370,58 @@ def send_sticker_file(
     if not os.path.isfile(path):
         raise FileNotFoundError(f"贴纸文件不存在：{path}")
 
-    # 备份剪贴板文字必须发生在写入 CF_HDROP 之前。
+    from . import window_helper as win
+
+    hwnd = target_hwnd if target_hwnd is not None else win.get_foreground_window()
+    if not hwnd or not win.is_window(hwnd):
+        raise RuntimeError("目标已失效，请在聊天窗口重新打开面板")
+    pid = win.get_window_process_id(hwnd)
+    if not pid or pid == win.own_process_id() or (target_pid is not None and pid != target_pid):
+        raise RuntimeError("目标进程已改变，请重新选择聊天窗口")
+
+    def require_target():
+        if win.get_foreground_window() != hwnd or win.get_window_process_id(hwnd) != pid:
+            raise RuntimeError("前台窗口已切换，已停止操作，请检查输入框")
+
+    report = win.check_ui_access(hwnd)
+    if not report.ok:
+        raise RuntimeError(report.message)
+    foreground = win.get_foreground_window()
+    if foreground != hwnd:
+        # 只允许从本程序的搜索框切回原窗口，不能抢回用户已切走的窗口。
+        if (not foreground or win.get_window_process_id(foreground) != win.own_process_id()
+                or not win.restore_foreground(hwnd, delay_ms=focus_restore_delay_ms)):
+            raise RuntimeError("无法确认目标窗口，已取消粘贴")
+    require_target()
     saved_text = clipboard.snapshot_text() if restore_clipboard_text else None
-
-    # ① 写 CF_HDROP（唯一能保住 GIF 动画与透明通道的方式）
     clipboard.write_files([path])
-    # 记录写入后的剪贴板序号：稍后还原文字时用它判断剪贴板是否已被别人改写
     clipboard_sequence = clipboard.clipboard_sequence_number()
-
-    # ② 焦点回切 + 等目标窗口就绪；同时做一次 UIPI 预检，便于 UI 给出明确提示
-    from . import window_helper  # 延迟导入：避免模块级循环依赖
-
-    focus_restored = False
-    ui_ok, ui_message = True, ""
-    hwnd = target_hwnd or window_helper.get_foreground_window()
-    if hwnd:
-        report = window_helper.check_ui_access(hwnd)
-        ui_ok, ui_message = report.ok, report.message
-        if target_hwnd:
-            focus_restored = window_helper.restore_foreground(hwnd, delay_ms=focus_restore_delay_ms)
-        else:
-            focus_restored = window_helper.get_foreground_window() == hwnd
-    elif target_hwnd:
-        ui_message = "未能获取目标聊天窗口，粘贴可能落在错误的位置"
-
-    # ③ 清理残留修饰键并粘贴
-    released = release_lingering_modifiers()
-    _send_combo([VK_CONTROL], VK_V)
-
-    # ④/⑤ 仅上屏 或 直接发送
     sent = False
-    if action == "send":
-        # 给 NTQQ 留出把贴图缩略图渲染进输入框的时间，过早回车会"发了个假的"。
-        time.sleep(max(0, paste_to_send_delay_ms) / 1000.0)
-        send_shortcut_key(send_shortcut)
-        sent = True
-
-    # ⑥ 延迟还原剪贴板文字（必须晚于目标程序读取文件数据）
-    if saved_text is not None:
-        clipboard.schedule_text_restore(
-            saved_text,
-            clipboard.DEFAULT_RESTORE_DELAY_MS,
-            expected_sequence=clipboard_sequence,
-        )
+    try:
+        released = release_lingering_modifiers()
+        require_target()
+        if clipboard.clipboard_sequence_number() != clipboard_sequence:
+            raise RuntimeError("剪贴板已改变，已取消粘贴")
+        _send_combo([VK_CONTROL], VK_V)
+        if action == "send" and send_shortcut.strip().lower() not in ("", "none", "off"):
+            time.sleep(max(0, paste_to_send_delay_ms) / 1000.0)
+            require_target()
+            send_shortcut_key(send_shortcut)
+            sent = True
+    finally:
+        if saved_text is not None:
+            clipboard.schedule_text_restore(
+                saved_text, clipboard.DEFAULT_RESTORE_DELAY_MS,
+                expected_sequence=clipboard_sequence,
+            )
 
     return SendOutcome(
         file=path,
         action=action,
-        focus_restored=focus_restored,
+        focus_restored=True,
         released_modifiers=tuple(released),
         sent=sent,
         elapsed_ms=(time.perf_counter() - started) * 1000.0,
-        ui_access_ok=ui_ok,
-        ui_access_message=ui_message,
+        ui_access_ok=report.ok,
+        ui_access_message=report.message,
     )

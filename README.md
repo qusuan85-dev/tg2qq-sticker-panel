@@ -12,9 +12,13 @@
   <img alt="license" src="https://img.shields.io/badge/license-MIT-green">
 </p>
 
-## Windows v3.1 · Aurora
+## Windows v3.1.1 · Aurora
 
-[下载 Windows 便携版](https://github.com/qusuan85-dev/tg2qq-sticker-panel/releases/tag/v3.1)
+请先点选目标聊天输入框，再打开面板。程序在粘贴和发送前检查窗口及进程。如果切换窗口，程序会停止后续按键，已经粘贴的内容可能仍留在输入框。**同一窗口内切换会话无法通过窗口句柄识别**，需要手动确认时请选择“仅粘贴”。
+
+本版增加套图删除确认，修复搜索后切换套图和小屏布局。大套图随滚动分批加载。
+
+[下载 Windows 便携版](https://github.com/qusuan85-dev/tg2qq-sticker-panel/releases/tag/v3.1.1)
 
 按 **Alt + E** 呼出新版面板。顶部可搜索全部表情、切换直接发送和仅粘贴。底部头像栏支持滚轮和左右箭头，悬停可查看套图名称。升级时请先退出旧版，保留自己的 `data` 目录。
 
@@ -39,7 +43,7 @@
 
 | 文件 | 说明 |
 | :--- | :--- |
-| `TG2QQ_StickerPanel-v3.0.zip` | **Windows 端**，解压即用（便携模式，含 ffmpeg）。双击 `TG2QQ_StickerPanel.exe`。 |
+| `TG2QQ-Aurora-v3.1.1-Windows-x64.zip` | **Windows 端**，解压即用（便携模式，含 ffmpeg）。双击 `TG2QQ_StickerPanel.exe`。 |
 | `TG2QQ_StickerPanel-android-v1.0.apk` | **安卓端** V1（arm64-v8a，minSdk 26），可直接侧载安装。 |
 
 > Windows 数据存在 exe 同级 `data/`，整个目录拷走即可备份。
