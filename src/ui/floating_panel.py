@@ -81,7 +81,7 @@ __all__ = ["FloatingPanel", "PANEL_HEIGHT", "PANEL_WIDTH", "PANEL_STYLE"]
 #: 面板尺寸。
 # 五列贴纸和底部套图导航栏。
 PANEL_WIDTH = 492
-PANEL_HEIGHT = 630
+PANEL_HEIGHT = 642
 
 #: 网格列数（规格书：5 列）
 GRID_COLUMNS = 5
@@ -244,7 +244,10 @@ class _SendTask(QRunnable):
 # --------------------------------------------------------------------------- #
 
 
-class FloatingPanel(QWidget):
+from .panel_tools import PanelTools, STAR
+
+
+class FloatingPanel(PanelTools, QWidget):
     """无焦点悬浮贴纸面板。
 
     信号：
@@ -383,6 +386,7 @@ class FloatingPanel(QWidget):
         self._search = QLineEdit(self._card)
         self._search.setObjectName("SearchBox")
         self._search.setMinimumWidth(36)
+        self._search.setAcceptDrops(False)
         self._search.setPlaceholderText("搜索 标签 / emoji / 套图名…")
         self._search.setMinimumHeight(32)
         # 图标用 QAction 放在输入框内部（而不是外挂 QLabel），
@@ -514,6 +518,7 @@ class FloatingPanel(QWidget):
     def _style_panel(self):
         lay = self._card.layout()
         self._search.setMinimumWidth(36)
+        self._search.setAcceptDrops(False)
         self._search.setPlaceholderText('搜索全部表情')
         for btn in (self._search, self._mode_button, self._settings_button):
             btn.setFixedHeight(38)
@@ -558,11 +563,14 @@ class FloatingPanel(QWidget):
         title = QHBoxLayout()
         self._heading = QLabel()
         self._heading.setMinimumWidth(0)
+        from PySide6.QtWidgets import QSizePolicy
+        self._heading.setSizePolicy(QSizePolicy.Policy.Ignored,QSizePolicy.Policy.Preferred)
         self._heading.setObjectName('SectionName')
         self._count = QLabel()
         self._count.setObjectName('Count')
         title.addWidget(self._heading, 1)
         title.addWidget(self._count)
+        self.init_tools(title)
         lay.insertLayout(1, title)
         lay.setSpacing(12)
         lay.setContentsMargins(15, 15, 15, 10)
@@ -596,9 +604,12 @@ class FloatingPanel(QWidget):
             return
         name = getattr(self, '_current_pack_name', None)
         title = '搜索结果' if self._search.text().strip() else next((p.title or p.name for p in getattr(self, '_packs', []) if p.name == name), '最近使用')
+        self._star_button.setChecked(name == STAR and not self._search.text().strip())
+        if self._star_button.isChecked():
+            title = '我的收藏'
         self._heading.setToolTip(title)
         self._heading.setTextFormat(Qt.TextFormat.PlainText)
-        self._heading.setText(self._heading.fontMetrics().elidedText(title, Qt.TextElideMode.ElideRight, max(60, self.width() - 154)))
+        self._heading.setText(self._heading.fontMetrics().elidedText(title, Qt.TextElideMode.ElideRight, max(60, self.width() - 290)))
         self._count.setText(str(len(self._entries)) + ' 张')
 
     # ------------------------------------------------------------------ #
@@ -617,7 +628,7 @@ class FloatingPanel(QWidget):
         """重新读取本地库并重建套图栏（导入/删除后调用）。"""
         self._stamp = self._library_stamp()
         self._packs = self._store.list_packs()
-        if not any(pack.name == self._current_pack_name for pack in self._packs):
+        if self._current_pack_name != STAR and not any(pack.name == self._current_pack_name for pack in self._packs):
             self._current_pack_name = RECENT_TAB_NAME
         self._rebuild_pack_bar()
         self._render_current()
@@ -734,6 +745,8 @@ class FloatingPanel(QWidget):
     def _select_pack(self, name: str) -> None:
         """切换当前套图并重绘网格。"""
         if name == self._current_pack_name and not self._search.text() and not (name == RECENT_TAB_NAME and self._recent_dirty):
+            self._update_heading()
+            self._scroll.verticalScrollBar().setValue(0)
             return
         self._current_pack_name = name
         blocked = self._search.blockSignals(True)
@@ -762,6 +775,8 @@ class FloatingPanel(QWidget):
 
     def _clear_grid(self) -> None:
         """清空网格（先停动画再销毁，避免 QMovie 残留后台解码）。"""
+        self.dismiss()
+        self._visible.clear()
         stop_all_movies()
         for tile in self._tiles:
             tile.stop_preview()
@@ -790,6 +805,9 @@ class FloatingPanel(QWidget):
             pairs = self._store.search(query, self._packs)
             entries = [(pack, item) for pack, item in pairs]
             empty_hint = f"没有匹配「{query}」的贴纸"
+        elif self._current_pack_name == STAR:
+            entries = self.favorites()
+            empty_hint = '还没有收藏'
         elif self._current_pack_name == RECENT_TAB_NAME:
             self._recent_dirty = False
             entries = [(pack, item) for pack, item in recent_items(self._store)]
@@ -806,17 +824,27 @@ class FloatingPanel(QWidget):
             return
 
         self._entries = entries
-        self._append_tiles()
+        self._grid_host.setFixedHeight(((len(entries)+self._columns-1)//self._columns)*(TILE_SIZE+6)-6)
+        self._load_more(0)
 
     def _load_more(self, value):
-        bar = self._scroll.verticalScrollBar()
-        if value > 0 and bar.maximum() - value <= TILE_SIZE * 2:
-            self._append_tiles()
-
-    def _append_tiles(self):
-        start = len(self._tiles)
-        stop = min(start + self._columns * 10, len(self._entries))
-        for position in range(start, stop):
+        if not self._entries:
+            return
+        self.dismiss()
+        pitch = TILE_SIZE + 6
+        top = max(0, value // pitch - 1)
+        bottom = (value + max(430,self._scroll.viewport().height())) // pitch + 2
+        start = top * self._columns
+        stop = min(bottom * self._columns, len(self._entries))
+        for i in list(self._visible):
+            if not start <= i < stop:
+                tile = self._visible.pop(i)
+                tile.stop_preview()
+                tile.hide()
+                tile.deleteLater()
+        for position in range(start,stop):
+            if position in self._visible:
+                continue
             pack, item = self._entries[position]
             row, column = divmod(position, self._columns)
             tile = StickerTile(
@@ -828,10 +856,14 @@ class FloatingPanel(QWidget):
             )
             tile.left_clicked.connect(self._on_tile_left)
             tile.right_clicked.connect(self._on_tile_right)
-            self._grid.addWidget(tile, row, column)
-            self._tiles.append(tile)
+            self.decorate(tile)
+            tile.move(column*pitch,row*pitch)
+            self._visible[position] = tile
+            tile.show()
+        self._tiles = list(self._visible.values())
 
     def _show_empty(self, *args, **kwargs):
+        self._grid_host.setFixedHeight(max(140,self.height()-240))
         box = QWidget(self._grid_host)
         box.setFixedSize(max(160, self.width() - 72), max(140, self.height() - 240))
         layout = QVBoxLayout(box)
@@ -842,6 +874,8 @@ class FloatingPanel(QWidget):
         glyph = QLabel()
         glyph.setPixmap(icon('search' if search else 'image', C.ACCENT, 32).pixmap(32, 32))
         title = QLabel('没有找到表情' if search else '最近使用的表情会显示在这里' if recent else '套图里还没有表情')
+        if not search and self._current_pack_name == STAR:
+            title.setText('点贴纸上的 ⋯ 加入收藏')
         title.setObjectName('SectionName')
         hint = QLabel('试试其他关键词或 emoji' if search else '从下方选择套图，点击表情即可使用' if self._packs else '打开设置，导入第一套表情')
         hint.setObjectName('HintLabel')
@@ -873,6 +907,8 @@ class FloatingPanel(QWidget):
 
     def eventFilter(self, watched: QObject, event) -> bool:  # noqa: N802 - Qt 命名
         """两件事：搜索框焦点切换、底部套图栏的滚轮横向滚动。"""
+        if isinstance(watched, StickerTile):
+            self.hover(watched,event)
         if event.type() == event.Type.Wheel and self._pack_scroll is not None:
             if watched is self._pack_scroll.viewport() or watched is self._pack_host:
                 try:
@@ -967,6 +1003,9 @@ class FloatingPanel(QWidget):
 
     def _on_tile_right(self, pack: StickerPack, item: StickerItem) -> None:
         """右键：执行备选动作（默认仅粘贴）。"""
+        if QApplication.keyboardModifiers() & Qt.KeyboardModifier.ControlModifier:
+            self.manage(pack,item)
+            return
         self._dispatch_send(pack, item, self._config.right_click_action)
 
     def _dispatch_send(self, pack: StickerPack, item: StickerItem, action: str) -> None:
@@ -1031,7 +1070,7 @@ class FloatingPanel(QWidget):
         if not hasattr(self, '_flash'):
             return
         self._heading.setTextFormat(Qt.TextFormat.PlainText)
-        self._heading.setText(self._heading.fontMetrics().elidedText(text, Qt.TextElideMode.ElideRight, max(60, self.width() - 154)))
+        self._heading.setText(self._heading.fontMetrics().elidedText(text, Qt.TextElideMode.ElideRight, max(60, self.width() - 290)))
         self._heading.setToolTip(text)
         self._flash.start(3200 if level == 'error' else 1400)
 
@@ -1148,6 +1187,8 @@ class FloatingPanel(QWidget):
             pass
         self.setWindowOpacity(1.0)  # 下次弹出从 0 重新淡入，这里复位避免"半透明残留"
         stop_all_movies()
+        self.dismiss()
+        self._dragging = False
         self._force_idle_state()
         self.hide()
 
@@ -1174,7 +1215,10 @@ class FloatingPanel(QWidget):
         缓存里的**外部**窗口，首次使用可能返回 0；若只比对 ``_target_hwnd``，
         目标为 0 时任何前台都会被判成"切走了"，面板立即自我隐藏。
         """
-        if not self.isVisible() or self._search_has_focus:
+        if (self._busy_menu or self._dragging or not self.isVisible() or self._search_has_focus
+                or QApplication.mouseButtons() & Qt.MouseButton.LeftButton):
+            return
+        if self._collector._pool.activeThreadCount():
             return
         try:
             foreground = window_helper.get_foreground_window()
