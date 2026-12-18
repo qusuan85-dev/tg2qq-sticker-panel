@@ -127,6 +127,9 @@ class Application:
             if icon is not None:
                 self._tray.setIcon(icon)
             self._tray.show()
+            if getattr(sys, "frozen", False):
+                from src.updater import Updater
+                self._updater = Updater(self._tray)
         except Exception:  # noqa: BLE001 - 托盘不可用时仅记录
             traceback.print_exc()
             self._tray = None
@@ -678,6 +681,10 @@ def main(argv: Optional[list[str]] = None) -> int:
             stream.reconfigure(encoding="utf-8", errors="replace")  # type: ignore[union-attr]
         except Exception:
             pass
+
+    if len(sys.argv) == 4 and sys.argv[1] == "--finish-update" and getattr(sys, "frozen", False):
+        from src.updater import finish
+        return finish()
 
     from src.win32.single_instance import SingleInstance
 
