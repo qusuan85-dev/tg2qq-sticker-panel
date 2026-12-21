@@ -275,6 +275,7 @@ class Application:
     def _wire_panel(self) -> None:
         """面板信号连线。"""
         self.panel.open_manager_requested.connect(self.open_manager)
+        self.panel.settings_requested.connect(self.open_settings)
         self.panel.config_changed.connect(self._on_panel_config_changed)
         self.panel.send_failed.connect(lambda msg: self._notify("发送失败", msg, ok=False))
 
@@ -288,7 +289,14 @@ class Application:
     # 窗口
     # ------------------------------------------------------------------ #
 
-    def open_manager(self) -> None:
+    def open_settings(self) -> None:
+        try:
+            self.open_manager(settings=True)
+        except Exception as exc:
+            from PySide6.QtWidgets import QMessageBox
+            QMessageBox.warning(None, "无法打开设置", f"{type(exc).__name__}: {exc}"[:300])
+
+    def open_manager(self, *, settings=False) -> None:
         """懒创建并显示"导入与设置"窗口。"""
         from src.ui.manager_dialog import ManagerDialog
 
@@ -300,9 +308,45 @@ class Application:
             self._manager.set_config(self.config)
             self._manager.refresh()
 
+        from PySide6.QtCore import Qt
+        from PySide6.QtGui import QGuiApplication, QCursor
+
+        if settings:
+            self._manager.open_settings_tab()
+        if self.panel.isVisible():
+            self.panel.hide_panel()
+        if self._manager.isMinimized():
+            self._manager.setWindowState(self._manager.windowState() & ~Qt.WindowState.WindowMinimized)
         self._manager.show()
+        frame = self._manager.frameGeometry()
+        screen = QGuiApplication.screenAt(QCursor.pos()) or QGuiApplication.primaryScreen()
+        if screen and not any(s.availableGeometry().contains(frame.center()) for s in QGuiApplication.screens()):
+            frame.moveCenter(screen.availableGeometry().center())
+            self._manager.move(frame.topLeft())
         self._manager.raise_()
         self._manager.activateWindow()
+        # Qt can report visible even when Windows has kept the native window hidden.
+        from PySide6.QtCore import QTimer
+        self._ensure_manager_visible()
+        QTimer.singleShot(100, self._ensure_manager_visible)
+
+    def _ensure_manager_visible(self):
+        dialog = self._manager
+        if not dialog or not dialog.isVisible() or dialog.isMinimized() or sys.platform != "win32":
+            return
+        import ctypes
+        from src.win32 import window_helper
+        user = ctypes.windll.user32
+        hwnd = int(dialog.winId())
+        handle = ctypes.c_void_p(hwnd)
+        if not user.IsWindowVisible(handle) or user.IsIconic(handle):
+            user.ShowWindow(handle, 9)  # SW_RESTORE
+            if not user.IsWindowVisible(handle):
+                user.ShowWindow(handle, 5)  # SW_SHOW
+        from PySide6.QtWidgets import QApplication
+        if window_helper.get_foreground_window() != hwnd and QApplication.activeModalWidget() is None:
+            dialog.raise_()
+            window_helper.restore_foreground(hwnd, delay_ms=0)
 
     def open_sync_dialog(self) -> None:
         """打开「同步到手机」弹窗（V3：局域网 StickerVault 同步）。"""
@@ -380,7 +424,10 @@ class Application:
 
     def run(self) -> int:
         """启动事件循环；``--show-panel`` 参数用于调试时直接弹出面板。"""
-        if "--show-panel" in sys.argv:
+        if "--settings" in sys.argv:
+            from PySide6.QtCore import QTimer
+            QTimer.singleShot(250, self.open_settings)
+        elif "--show-panel" in sys.argv:
             from PySide6.QtCore import QTimer
 
             QTimer.singleShot(300, self.panel.show_at_cursor)

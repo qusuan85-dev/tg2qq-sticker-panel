@@ -258,6 +258,7 @@ class FloatingPanel(PanelTools, QWidget):
     """
 
     open_manager_requested = Signal()
+    settings_requested = Signal()
     config_changed = Signal(object)
     send_finished = Signal(object)
     send_failed = Signal(str)
@@ -416,7 +417,7 @@ class FloatingPanel(PanelTools, QWidget):
         row.addWidget(self._mode_button)
 
         self._settings_button = self._make_icon_button(
-            "settings", "导入与设置", self.open_manager_requested.emit
+            "settings", "基础设置", lambda checked=False: self.settings_requested.emit()
         )
         row.addWidget(self._settings_button)
 

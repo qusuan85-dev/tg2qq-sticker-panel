@@ -12,17 +12,19 @@
   <img alt="license" src="https://img.shields.io/badge/license-MIT-green">
 </p>
 
-## Windows v3.3.0 · Aurora
+## Windows v3.3.2 · Aurora
+
+修复点击齿轮后设置窗口仍处于隐藏或最小化状态的问题。点击齿轮将收起悬浮面板并打开「基础设置」。也可用 `TG2QQ_StickerPanel.exe --settings` 启动程序并打开设置。
 
 - 点击「全部分类」搜索套图，点击「★ 收藏」查看跨分类收藏。收藏引用原图，删除原图后收藏也会失效。
 - 悬停约半秒查看大图。点击「⋯」或按 Ctrl + 右键管理单张表情，普通右键仍按原配置操作。只读套图可复制到本地分类。
 - 把图片文件拖入面板，自动收进默认收件箱。大分类采用虚拟滚动，仅保留可见区域附近的贴纸控件。
 
-**升级方式**　v3.2.0 用户右键托盘图标选择「检查更新」。更早版本请退出程序，备份数据，解压新版后将原有的 `data` 文件夹放在新版主程序旁边。更新前请等待导入和同步完成。
+**升级方式**　v3.2.0 及以上版本用户右键托盘图标选择「检查更新」。更早版本请退出程序，备份数据，解压新版后将原有的 `data` 文件夹放在新版主程序旁边。更新前请等待导入和同步完成。
 
 发送前请先点选聊天输入框。程序会检查目标窗口，但无法识别同一窗口内切换聊天对象。需要手动确认时请选择「仅粘贴」。
 
-[下载 Windows 便携版](https://github.com/qusuan85-dev/tg2qq-sticker-panel/releases/tag/v3.3.0)
+[下载 Windows 便携版](https://github.com/qusuan85-dev/tg2qq-sticker-panel/releases/tag/v3.3.2)
 
 按 **Alt + E** 呼出新版面板。顶部可搜索全部表情、切换直接发送和仅粘贴。底部头像栏支持滚轮和左右箭头，悬停可查看套图名称。升级时请先退出旧版，保留自己的 `data` 目录。
 
@@ -47,7 +49,7 @@
 
 | 文件 | 说明 |
 | :--- | :--- |
-| `TG2QQ-Aurora-v3.3.0-Windows-x64.zip` | **Windows 端**，解压即用（便携模式，含 ffmpeg）。双击 `TG2QQ_StickerPanel.exe`。 |
+| `TG2QQ-Aurora-v3.3.2-Windows-x64.zip` | **Windows 端**，解压即用（便携模式，含 ffmpeg）。双击 `TG2QQ_StickerPanel.exe`。 |
 | `TG2QQ_StickerPanel-android-v1.0.apk` | **安卓端** V1（arm64-v8a，minSdk 26），可直接侧载安装。 |
 
 > Windows 数据存在 exe 同级 `data/`，整个目录拷走即可备份。

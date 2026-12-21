@@ -16,7 +16,7 @@ from PySide6.QtCore import QObject, Signal, QTimer, Slot
 from PySide6.QtWidgets import QApplication, QMessageBox
 from src import config
 
-VERSION = '3.3.0'
+VERSION = '3.3.2'
 REPO = 'qusuan85-dev/tg2qq-sticker-panel'
 API = 'https://api.github.com/repos/' + REPO + '/releases'
 EXE = 'TG2QQ_StickerPanel.exe'
